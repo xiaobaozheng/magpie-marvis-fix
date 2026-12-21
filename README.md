@@ -61,6 +61,24 @@ magpie plugin add pigman18/magpie-marvis
 
 ---
 
+## native 文件守护（可选）
+
+`tools/marvis-guard/` 用于防止插件升级或重装后，`native/` 里的四个 Beacon SDK 文件缺失或变成 0 字节：
+
+- `marvis-guard.ps1` 发现文件缺失或损坏时，先从 `~/.config/magpie/marvis-native-backup/` 恢复；
+  备份也缺失时，按注册表、快捷方式、标准目录查找本机 Marvis 客户端的 `win32-native`，从客户端复制补齐。
+- `qimei36.txt` 只备份、不回填，避免覆盖 magpie 自己重新生成的设备标识。
+- 需要自动守护时，运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\marvis-guard\install.ps1
+```
+
+它会把脚本复制到 `%USERPROFILE%\.config\magpie\`、注册每小时运行一次的计划任务 `MagpieMarvisNativeGuard`，
+并立即执行一次建立备份基线。可运行 `.\tools\marvis-guard\marvis-guard.cmd status|on|off|run` 查看或控制。
+
+---
+
 ## 模型表
 
 | 槽位（请求 `model`） | 显示名 | 默认 | 图片 | 能力 |
