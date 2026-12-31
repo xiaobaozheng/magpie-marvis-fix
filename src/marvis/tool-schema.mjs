@@ -3,8 +3,8 @@
 // 实测（DSH 真实请求，57 个工具）：只要有一个 `function.parameters` 缺少顶层
 // `type: "object"`，`/v1/chat/completions` 就返回
 //   `{"code":3000101,"msg":"invalid parameter"}`
-// 而 OpenAI 兼容端通常容忍省略 type。补上 type 后，`additionalProperties:false`、
-// 57 个工具、reasoning_effort、流式全部通过（实测 200）。
+// 而 OpenAI 兼容端通常容忍省略 type。先补齐 schema，再由 tool-dispatch.mjs
+// 按 Chat 接口的工具数量限制处理分发。
 //
 // 只补缺失的 `type`，不动 `properties` / `required` / `additionalProperties`。
 

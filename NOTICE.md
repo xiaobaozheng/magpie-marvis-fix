@@ -9,7 +9,7 @@ pigman18/magpie-marvis v0.5.9 为运行核心，
 ## pigman18/magpie-marvis
 
 - 仓库：https://github.com/pigman18/magpie-marvis
-- 版本：v0.5.9
+- 版本：v0.5.9，另参考 v0.5.10 的 Chat 多工具分发协议。
 - 许可：MIT
 - 吸收内容：`src/` 与 `tests/` 中的主要 Marvis 登录、请求、模型、
   设备指纹、冷却、文生图和 Windows 工具实现。

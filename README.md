@@ -85,6 +85,7 @@
 
 ## 403、指令和稳定性
 
+- Chat Completions 请求包含 3 个及以上标准函数工具时，插件按上游 0.5.10 的分发协议将其合为一个工具。历史调用同步转换，JSON 和 SSE 响应会还原原工具名、参数和调用 ID。指定函数时只提供该函数。混合类型工具、Responses 和 Messages 沿用各自的工具格式。
 - 遇到 403 不再自动修改提示词或折叠角色。默认保留 `system` / `developer` 指令边界，其中 Chat Completions 的 `developer` 映射为同优先级的 `system`。
 - 一般 403 返回 `request_rejected`，文生图路径采用相同分类。`4100406` 单独说明是上游拒绝请求，保留原始业务码，不重放。
 - `official_system_always` 是显式选择，默认关闭。开启后只会前置官方模板，原指令保留在后面。

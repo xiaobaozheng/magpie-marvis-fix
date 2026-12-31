@@ -67,6 +67,187 @@ function mock(response) {
 const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
 
+const chatTools = ["read", "list", "search"].map((name) => ({ type: "function", function: { name } }))
+
+function toolCall(id, name, args) {
+  return { id, type: "function", function: { name, arguments: JSON.stringify(args) } }
+}
+
+test("Chat 多工具同步转换历史调用和 JSON 响应，保留 ID、指令和用量", async () => {
+  const dispatcher = "marvis_call_tool"
+  const messages = [
+    { role: "system", content: "rules" },
+    { role: "assistant", tool_calls: [toolCall("old", "read", { path: "a" })] },
+    { role: "tool", tool_call_id: "old", content: "ok" },
+  ]
+  const args = { query: "文件" }
+  const reply = toolCall("new", dispatcher, { name: "search", arguments: args })
+  const s = mock(json({ choices: [{ message: { tool_calls: [reply] } }], usage: { total_tokens: 9 } }, 200, {
+    "content-length": "999", "content-encoding": "gzip",
+  }))
+  try {
+    const res = await (await makeLoader()).fetch(URL, initFor({ messages, tools: chatTools, stream: true }))
+    const sent = s.calls[0].body
+    assert.equal(sent.tools.length, 1)
+    const fn = sent.tools[0].function
+    assert.equal(fn.name, dispatcher)
+    assert.deepEqual(fn.parameters.properties.name.enum, ["read", "list", "search"])
+    assert.match(fn.description, /"parameters":\{"type":"object"/)
+    assert.deepEqual(sent.messages[0], messages[0])
+    assert.deepEqual(sent.messages[1].tool_calls, [toolCall("old", dispatcher, { name: "read", arguments: { path: "a" } })])
+    assert.deepEqual(sent.messages[2], messages[2])
+    assert.equal(res.headers.get("content-type"), "application/json")
+    assert.ok(res.headers.get("x-marvis-request-id"))
+    assert.equal(res.headers.get("content-length"), null)
+    assert.equal(res.headers.get("content-encoding"), null)
+    const body = await res.json()
+    assert.deepEqual(body.choices[0].message.tool_calls, [toolCall("new", "search", args)])
+    assert.equal(body.usage.total_tokens, 9)
+  } finally {
+    s.restore()
+  }
+})
+
+test("指定工具只暴露目标，分发名避开同名工具，越界或损坏的参数不解包", async () => {
+  const tools = [...chatTools, { type: "function", function: { name: "marvis_call_tool" } }]
+  const dispatcher = "marvis_call_tool_"
+  const calls = [
+    toolCall("ok", dispatcher, { name: "read", arguments: "{}" }),
+    toolCall("other", dispatcher, { name: "list", arguments: {} }),
+    { function: { name: dispatcher, arguments: "{" } },
+  ]
+  const s = mock(json({ choices: [{ message: { tool_calls: calls } }] }))
+  try {
+    const tool_choice = { type: "function", function: { name: "read" } }
+    const res = await (await makeLoader()).fetch(URL, initFor({ tools, tool_choice }))
+    const sent = s.calls[0].body
+    assert.equal(sent.tool_choice.function.name, dispatcher)
+    assert.deepEqual(sent.tools[0].function.parameters.properties.name.enum, ["read"])
+    assert.deepEqual((await res.json()).choices[0].message.tool_calls, [toolCall("ok", "read", {}), ...calls.slice(1)])
+  } finally {
+    s.restore()
+  }
+})
+
+test("两个工具、混合类型和非 Chat 协议保留各自的工具列表", async () => {
+  const s = mock(json({ choices: [] }))
+  try {
+    for (const [path, tools] of [
+      ["chat/completions", chatTools.slice(0, 2)],
+      ["chat/completions", [...chatTools, { type: "custom", name: "extra" }]],
+      ["responses", chatTools],
+      ["messages", chatTools],
+    ]) {
+      const res = await (await makeLoader()).fetch("https://example.test/v1/" + path, initFor({ tools }))
+      await res.text()
+      const names = (list) => list.map((tool) => tool.function?.name ?? tool.name)
+      assert.deepEqual(names(s.calls.at(-1).body.tools), names(tools))
+    }
+  } finally {
+    s.restore()
+  }
+})
+
+function sseFrame(choices, extra = {}) {
+  return "data: " + JSON.stringify({ id: "chat", choices, ...extra }) + "\r\n\r\n"
+}
+
+test("Chat 多工具 SSE 逐事件转发文本，按 choice 和工具序号还原交错的参数分片", async () => {
+  let upstream
+  const source = new ReadableStream({ start(controller) { upstream = controller } })
+  const s = mock(() => new Response(source, { headers: { "content-type": "text/plain" } }))
+  try {
+    const res = await (await makeLoader()).fetch(URL, initFor({ tools: chatTools, stream: true }))
+    assert.match(res.headers.get("content-type"), /^text\/event-stream/)
+    const reader = res.body.getReader()
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    const first = sseFrame([{ index: 0, delta: { role: "assistant", content: "准备" } }])
+    upstream.enqueue(encoder.encode(first))
+    assert.equal(decoder.decode((await reader.read()).value), first)
+
+    const start = (index, id) => ({ index, id, type: "function", function: { name: "marvis_", arguments: '{"name":"' } })
+    const end = (index, name, args) => ({
+      index, id: null, type: null, function: { name: "call_tool", arguments: name + '","arguments":' + JSON.stringify(args) + '}' },
+    })
+    const events = [
+      sseFrame([
+        { index: 0, delta: { tool_calls: [start(0, "a"), start(1, "b")] } },
+        { index: 1, delta: { tool_calls: [start(0, "c")] } },
+      ]),
+      sseFrame([{ index: 1, delta: { tool_calls: [end(0, "list", {})] }, finish_reason: "tool_calls" }]),
+      sseFrame([{ index: 0, delta: { tool_calls: [end(1, "search", { q: "中文" }), end(0, "read", {})] } }]),
+      sseFrame([{ index: 0, delta: {}, finish_reason: "tool_calls" }]),
+      sseFrame([], { usage: { total_tokens: 12 } }),
+      "data: [DONE]\r\n\r\n",
+    ].join("")
+    const bytes = encoder.encode(events)
+    const cut = bytes.indexOf(encoder.encode("中")[0]) + 1
+    upstream.enqueue(bytes.slice(0, cut))
+    upstream.enqueue(bytes.slice(cut))
+    upstream.close()
+    let text = ""
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      text += decoder.decode(value, { stream: true })
+    }
+    const data = text.trim().split(/\r?\n\r?\n/).map((event) => event.slice(6))
+    assert.equal(data.pop(), "[DONE]")
+    const frames = data.map((line) => JSON.parse(line))
+    assert.deepEqual(frames.at(-1).usage, { total_tokens: 12 })
+    const choices = frames.flatMap((frame) => frame.choices)
+    const restored = (index) => choices.filter((c) => c.index === index).flatMap((c) => c.delta.tool_calls ?? [])
+    assert.deepEqual(restored(0), [
+      { index: 0, ...toolCall("a", "read", {}) },
+      { index: 1, ...toolCall("b", "search", { q: "中文" }) },
+    ])
+    assert.deepEqual(restored(1), [{ index: 0, ...toolCall("c", "list", {}) }])
+    assert.deepEqual(choices.filter((c) => c.finish_reason).map((c) => c.index), [1, 0])
+  } finally {
+    s.restore()
+  }
+})
+
+test("Chat 多工具 SSE 缺少 finish_reason 时在 DONE 或流结束前补齐工具调用", async () => {
+  const call = toolCall("a", "marvis_call_tool", { name: "search", query: "内容" })
+  const event = sseFrame([{ index: 0, delta: { tool_calls: [call] } }]).trimEnd()
+  for (const ending of ["\n\ndata: [DONE]\n\n", ""]) {
+    const s = mock(() => new Response(event + ending, { headers: { "content-type": "text/event-stream" } }))
+    try {
+      const res = await (await makeLoader()).fetch(URL, initFor({ tools: chatTools, stream: true }))
+      const frames = (await res.text()).trim().split(/\r?\n\r?\n/)
+      if (ending) assert.equal(frames.pop(), "data: [DONE]")
+      const calls = frames.flatMap((frame) => JSON.parse(frame.slice(6)).choices[0].delta.tool_calls ?? [])
+      assert.deepEqual(calls, [{ index: 0, ...toolCall("a", "search", { query: "内容" }) }])
+    } finally {
+      s.restore()
+    }
+  }
+})
+
+test("Chat 多工具 SSE 正文取消传到上游并释放并发名额", async () => {
+  let cancelled
+  const stream = new ReadableStream({ cancel(reason) { cancelled = reason } })
+  const s = mock((n) => n === 1 ? new Response(stream) : json({ choices: [] }))
+  process.env.MARVIS_REQ_MAX_CONCURRENT = "1"
+  process.env.MARVIS_REQ_WAIT_MS = "500"
+  try {
+    const client = await makeLoader()
+    const res = await client.fetch(URL, initFor({ tools: chatTools, stream: true }))
+    const next = client.fetch(URL, initFor())
+    await res.body.cancel("stop")
+    const second = await next
+    assert.equal(second.status, 200)
+    await second.text()
+    assert.equal(cancelled, "stop")
+  } finally {
+    delete process.env.MARVIS_REQ_MAX_CONCURRENT
+    delete process.env.MARVIS_REQ_WAIT_MS
+    s.restore()
+  }
+})
+
 test("Chat 参数归一覆盖角色、token、reasoning、stream_options 与两种工具形状", async () => {
   const s = mock(json({ choices: [{ message: { role: "assistant", content: "ok" } }] }))
   try {
@@ -181,9 +362,10 @@ test("4100406 会停止并说明请求被拒绝，不回退到 user，也不丢 
       { role: "developer", content: "Developer layer becomes system." },
       { role: "user", content: "ping" },
     ]
-    const res = await (await makeLoader()).fetch(URL, initFor({ messages }))
+    const res = await (await makeLoader()).fetch(URL, initFor({ messages, tools: chatTools }))
     assert.equal(s.calls.length, 1)
     assert.equal(res.status, 403)
+    assert.equal(s.calls[0].body.tools.length, 1)
     assert.equal(s.calls[0].body.messages[0].role, "system")
     assert.equal(s.calls[0].body.messages[1].role, "system")
     const out = await res.json()

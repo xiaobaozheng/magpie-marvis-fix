@@ -15,6 +15,7 @@ import { parseServedMeta, hasServedMeta, formatServedMeta } from "../marvis/serv
 import { modelRouteEnabled, routeModel } from "../marvis/model-route.mjs"
 import { riskCooldownRemainingMs, recordRiskBlock, clearRiskCooldown } from "../marvis/cooldown.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
+import { prepareChatTools } from "../marvis/tool-dispatch.mjs"
 import { normalizeRequestParams } from "../marvis/request-params.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
 import { ImageError, generateImages } from "../marvis/image.mjs"
@@ -253,6 +254,7 @@ export function loaderHook(input, options = {}) {
         let body = init?.body
         let requestJson = null
         let requestedStream = false
+        let toolMapping = null
         if (typeof body === "string") {
           let parsed = null
           try {
@@ -268,6 +270,11 @@ export function loaderHook(input, options = {}) {
             if (hasModelId(json.model) && isUnavailableModel(json.model)) return modelUnavailableResponse(json.model, requestHeaders)
             const tools = normalizeTools(json.tools)
             if (tools !== json.tools) json = { ...json, tools }
+            const dispatch = protocol === "chat" ? prepareChatTools(json) : null
+            if (dispatch) {
+              json = dispatch.request
+              toolMapping = dispatch.mapping
+            }
             const fetchImage = (imageUrl, options) => fetch(imageUrl, {
               ...options,
               signal: signal ? AbortSignal.any([signal, options.signal]) : options.signal,
@@ -395,7 +402,7 @@ export function loaderHook(input, options = {}) {
               ...event, durationMs: Date.now() - started, kind: "success",
             })
             try {
-              return wrapResponse(response, { release, signal, requestId, requestedStream })
+              return wrapResponse(response, { release, signal, requestId, requestedStream, toolMapping })
             } catch (error) {
               release()
               throw error

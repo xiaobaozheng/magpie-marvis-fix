@@ -6,7 +6,7 @@ third-party work is included or adapted in this repository.
 ## pigman18/magpie-marvis
 
 - Project: [pigman18/magpie-marvis](https://github.com/pigman18/magpie-marvis)
-- Version: v0.5.9
+- Version: v0.5.9, with the Chat tool dispatch protocol adapted from v0.5.10.
 - License: MIT
 - Included work: primary runtime and test implementation under `src/` and `tests/`.
 
