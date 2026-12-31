@@ -1,233 +1,180 @@
 # 腾讯 Marvis · magpie 供应商插件
 
-把**腾讯 Marvis**（应用宝 AI 助手）的模型网关接进 [magpie](https://usemagpie.ai) / OpenCode —— 不用粘贴 API key，用你的 **QQ / 微信** 登录。
+把腾讯 Marvis 的模型接进 [magpie](https://usemagpie.ai) 的供应商插件。不用粘贴 API key，用 QQ / 微信登录即可使用。
 
-> 非官方插件，与腾讯无关。Marvis 是腾讯的产品，本插件只是把本机已登录的 Marvis 会话接到 magpie。
-> 许可与第三方署名见 [LICENSE](./LICENSE)、[NOTICE.md](./NOTICE.md)、[THIRD-PARTY.md](./THIRD-PARTY.md)。
+非官方插件，与腾讯公司无关。
+
+> **不再需要安装本地 Marvis 客户端。** 0.5.2 起由插件自己生成并维护 `qimei36`（机器凭证），请求使用纯 JS 524 uskey；只有「从本机 Marvis 导入」这类可选登录方式才需要客户端。
+
+## 在 magpie 里安装
+
+本仓库是 `xiaobaozheng/magpie-marvis-fix`，以 pigman18/magpie-marvis 0.5.9 运行核心为基础，吸收 zhuweiyou/magpie-marvis 的请求兼容和限流设计，并保留 Windows 原生组件修复工具。当前尚未发布 npm 包，不提供来自其他仓库的安装按钮。
+
+1. 打开 Magpie 的 **设置 → 插件 → 添加插件**。
+2. 测试 0.6.0 时选择含有 `package.json` 和 `index.mjs` 的本地目录。使用压缩包时先解压，选择解压出的 `package` 目录。也可在该目录中用 PowerShell 执行 `magpie plugin add (Get-Location).Path`。
+3. 到 **设置 → 供应商** 启用 **腾讯 Marvis**，添加账号并完成 QQ / 微信登录。
+4. 在模型列表选择一个 `marvis/...` 模型。
+
+这个仓库和两个上游都注册同一个 `marvis` provider。若已有其他版本，请在插件设置中确认由哪个插件提供 `marvis`。GitHub 来源 `https://github.com/xiaobaozheng/magpie-marvis-fix` 默认跟随远端主分支。
+
+从旧版升级时，8、11 和 17 项无 ID 模型数组按各版本原有顺序迁移。遇到 `[marvis-config]` 警告时，请重新选择缺少名称和 ID 的条目。原首行替换面板及自动更换设备凭证选项已移除。
+
+### 登录方式
+
+| 登录方式 | 说明 |
+|---|---|
+| **QQ 登录 / 微信登录** | 自动打开隔离浏览器完成授权，适合 Windows / macOS / Linux 桌面 |
+| **QQ / 微信登录（粘贴回调地址）** | 无浏览器环境；授权后把 `…marvis_oauth?…` 回调地址粘贴回来 |
+| **从本机 Marvis 导入** | 可选，要求电脑上已安装并登录官方 Marvis 客户端 |
+| **从本机 Marvis 登录日志导入** | 可选，需要本机客户端登录过并保留日志 |
+
+普通使用不需要官方客户端；没有客户端时前两种登录方式和自动生成的机器凭证即可完成请求。
+
+## 提供的模型
+
+模型列表里以 `marvis/` 开头，请求里的 `model` 是逻辑槽位：
+
+- `deepseek-v4.1-flash-official` — **默认 / 优先派遣**
+- `deepseek-v4.1-flash-external`
+- `deepseek-v4.1-flash-router`
+- `deepseek-v4-flash-official` — 实际落点 `deepseek-v4.1-flash-1214`
+- `main-auto` — 显示为 `auto`，服务端按任务难度动态路由
+- `deepseek-v4-flash-volcengine` — 纯文本，不支持图片
+- `hy4`
+- `hy4-flash`
+- `deepseek-v3.2` — 能力未实测，保守只声明纯文本
+- `deepseek-v4-pro-official` — 能力沿用 0.5.0 模型表声明
+- `deepseek-v4-pro-external` — 能力沿用 0.5.0 模型表声明
+- `grounder-model` — 能力未实测，保守只声明纯文本
+- `hunyuan-turbos-vision` — 显示名 `HY-Vision-2.0-instruct`，仅视觉
+- `venus-vision-llm` — 显示名 `qwen3-vision`，视觉 + 工具
+- `marvis-image` — 文生图，在「生图模型」里使用，不走对话
+
+> [!IMPORTANT]
+> **模型对应关系与不可用时的处理**
 >
-> **维护状态：正常维护。** 上游若改协议，本仓库会跟着修；问题请提 issue。
+> - 请求体里的 `model` 只是槽位名；实际落点看响应头 `Marvis-Actual-Model` / `Marvis-Routed-Model` 或流式首帧的 `model`。
+> - `main-auto` 没有固定模型，实际会在 DeepSeek / Hy / 其他服务端路由之间切换。
+> - 若用最新版插件时模型不可用，尝试在供应商设置里打开 **「总是注入官方 system」**（`official_system_always`）。
 
----
+### 图片输入
 
-## 前置要求（重要）
+- 原生支持图片的槽位：`deepseek-v4.1-flash-official`、`deepseek-v4.1-flash-external`、`deepseek-v4.1-flash-router`、`deepseek-v4-flash-official`、`hy4`、`hy4-flash`、`hunyuan-turbos-vision`、`venus-vision-llm`
+- 不支持图片：`deepseek-v4-flash-volcengine`；`main-auto` 的动态落点不保证原生识图
+- 插件只做图片输入格式归一，不自动调用其他视觉模型做桥接
+- `deepseek-v3.2` 能力未实测，保守只声明纯文本
+- `grounder-model` 能力未实测，保守只声明纯文本
 
-**必须安装最新版腾讯 Marvis 客户端**（Windows x64）。
+## 设备凭证与风控冷却
 
-- 本插件按 Marvis `1.60.3800.x` 适配；2026-12-19 验证版本：`Application 1.60.3800.92` / `MarvisAgent 1.60.3800.870` / `MarvisHost 1.60.3800.89`。
-- 客户端会静默升级；请保持客户端自动更新，插件每次请求会重新解析当前版本、安装目录和 `qimei36`。
-- 默认的纯 JS 本地 uskey 需要客户端安装目录/数据里的真实 `qimei36` 和客户端版本；没有安装客户端时默认无法正常出票。
-- 自定义安装路径请设置 `MARVIS_CLIENT_ROOT` 指向**安装根目录**（不要写带版本号的 `Application\<版本>`）。
+### 机器凭证是什么
 
-> 高级用法：如果确实无法安装客户端，可以自行提供 `MARVIS_QIMEI36`（36 位 hex）或使用 `MARVIS_USKEY_MODE=native` / `MARVIS_USKEY_URL` 外部出票；这不受官方支持，详见下文环境变量。
+`qimei36` 是申请 uskey 时使用的 36 位设备凭证。插件不再强制依赖本机 Marvis 客户端：
 
----
+- 优先使用环境变量 `MARVIS_QIMEI36`
+- 其次读取插件生成缓存 `~/.cache/magpie/marvis-qimei36.json`
+- 再读取 `native/qimei36.txt` / `qimei.txt`
+- 再尝试本机 Marvis 客户端数据（如果安装了客户端）
+- 都没有时**自动生成**一份自洽的商用台式机设备画像并申请 qimei36
 
-## 特性
+自动生成使用 `src/marvis/qimei-presets.json` 中的 **32 个商用台式机预设**（Lenovo / Dell / HP / ASUS / Acer 的常见企业采购机型），每次生成会随机化 MAC、UUID、设备编号等字段，然后向 snowflake 申请新的 qimei36 并缓存。
 
-- **8 个模型槽位**：`deepseek-v4.1-flash-official`（**默认 / 优先派遣**）、`deepseek-v4.1-flash-external`、`auto`（`main-auto` 动态路由）、`deepseek-v4-flash-volcengine`、`hy4`、`hy4-flash`、`HY-Vision-2.0-instruct`、`qwen3-vision`。
-- **图片能力**（2026-12-19 实测）：
-  - 原生支持图片：`deepseek-v4.1-flash-official`、`deepseek-v4.1-flash-external`、`hy4`、`hy4-flash`、`HY-Vision-2.0-instruct`、`qwen3-vision`
-  - 不支持图片：`deepseek-v4-flash-volcengine`、`main-auto`（动态路由，落点不保证原生识图）；插件不做视觉桥接
-- **流式** SSE、**思考** `reasoning_content`、**工具调用** function calling、**系统提示词**可替换。
-- **多账号**：QQ / 微信 OAuth、从本机 Marvis 导入、从客户端登录日志导入、无浏览器粘贴回调登录。
-- **响应头观测**：读取 `Marvis-Actual-Model` / `Marvis-Model-Level` / `Marvis-Routed-Model` 等，能看见每次实际落点。
+当上游返回明确的 `4100404` 时，插件返回 `403 risk_blocked` 并记录设备冷却。首次 10 分钟，重复触发按 20 / 40 / 80 / 120 分钟退避，封顶 2 小时。冷却期间同一设备不再出网。0.6.0 移除了风控后自动换凭证重试的选项，旧配置里的 `regen_qimei_on_risk` 会被忽略。
 
----
+用量卡片仍提供手动 **生成机器凭证** 的按钮。显式设置 `MARVIS_QIMEI36` 时不会覆盖用户指定的凭证。
 
-## 安装
+## 403、指令和稳定性
 
-从 npm 安装：
+- 遇到 403 不再自动修改提示词或折叠角色。默认保留 `system` / `developer` 指令边界，其中 Chat Completions 的 `developer` 映射为同优先级的 `system`。
+- 一般 403 返回 `request_rejected`，文生图路径采用相同分类。`4100406` 单独说明是上游拒绝请求，保留原始业务码，不重放。
+- `official_system_always` 是显式选择，默认关闭。开启后只会前置官方模板，原指令保留在后面。
+- JSON 响应保持 JSON 类型。`stream:true` 且上游用 `text/plain` 承载 SSE 时才改成事件流。
+- 用户取消会作为 Abort 错误返回。并发名额一直持有到正文读完或被取消，每次真实上游尝试都经过设备队列。
+- 对话遇到临时网络故障或 408 / 502 / 503 / 504 时默认额外尝试一次。上游要求等待的时间超过预算时，直接返回原响应。对话和生图均保留 429 的 `Retry-After`。
+- 在响应头中查看 `x-marvis-request-id`。对话诊断按该 ID 关联每次尝试，包含协议、模型槽位、实际路由、排队耗时、HTTP 状态、业务码和分类。
+- 文生图任务在提交、轮询和下载期间占一个并发名额，每次发起请求都计算频率并复查冷却。
+
+### 排队与重试环境变量
+
+在启动 Magpie 的环境中设置，重启后生效。队列按设备共享。
+
+| 环境变量 | 默认值 | 含义 |
+|---|---:|---|
+| `MARVIS_REQ_MAX_CONCURRENT` | 2 | 同时进行的请求数，流式对话占用到正文结束或取消 |
+| `MARVIS_REQ_WINDOW_MS` | 5000 | 统计发起次数的滑动窗口，单位为毫秒 |
+| `MARVIS_REQ_MAX_STARTS` | 2 | 每个滑动窗口允许发起的次数 |
+| `MARVIS_REQ_WAIT_MS` | 10000 | 单次排队的最长毫秒数，超时返回 429 `request_busy` |
+| `MARVIS_TRANSIENT_RETRIES` | 1 | 临时错误的额外尝试次数，范围 0 到 3 |
+| `MARVIS_MAX_RETRY_WAIT_MS` | 5000 | 单次重试可等待的最长毫秒数 |
+| `MARVIS_DIAGNOSTICS` | 1 | 设为 0 关闭对话请求诊断日志 |
+| `MARVIS_LOG_SERVED` | 1 | 设为 0 关闭单独的模型落点日志 |
+
+## 文生图
+
+`marvis-image` 是图像生成模型，走 `/v1/images/generations`（OpenAI images 形状），不走 `/v1/chat/completions`。
+
+### 在 magpie 里配置
+
+1. 安装插件后，模型列表里会出现 `marvis/marvis-image`
+2. 打开 **设置 → 模型 → 生图模型**，选择 `marvis/marvis-image`
+3. 可选：在 **设置 → 模型 → 生图超时** 调整等待时间；插件自身轮询上限为 15 分钟
+4. 直接调用：
 
 ```bash
-magpie plugin add @pigman18/magpie-marvis
+curl -s http://127.0.0.1:3425/v1/images/generations \
+  -H "Content-Type: application/json" \
+  -d '{"model":"marvis/marvis-image","prompt":"一只坐在窗台上的橘猫，水彩风","size":"1024x1024","n":1}'
 ```
 
-或直接从 GitHub 安装：
+返回 `{"created":…,"data":[{"b64_json":"…"}]}`（PNG base64）。
 
-```bash
-magpie plugin add pigman18/magpie-marvis
-```
+### 边界
 
-装完在 magpie 设置里 **供应商 → 添加 → 腾讯 Marvis**，选择登录方式：
+- 生成较慢：实测 512×512 约 50 秒，尺寸越大越慢
+- `size` 写 `宽x高`（如 `1024x1024`）；不写或写 `auto` 由上游决定
+- `n` 最多 4（逐个排队生成，时间翻倍）
+- 不支持 `/images/edits`（返回 400）
+- 在对话里选 `marvis-image` 会返回本地 404，提示去「生图模型」里选
 
-| 登录方式 | 适用场景 |
-|---|---|
-| **QQ 登录 / 微信登录** | 本机有浏览器：自动打开隔离窗口，授权完自动关闭 |
-| **从本机 Marvis 导入** | 已安装并登录 Windows Marvis 客户端：读取本机登录态 |
-| **从本机 Marvis 登录日志导入** | 客户端登录过一次即可，无需保持客户端运行 |
-| **QQ / 微信登录（粘贴回调地址）** | 无浏览器环境（Docker / NAS / Linux）：授权后粘贴 `…marvis_oauth?…` 回调地址 |
+## 常见问题
 
-**设备身份**：从本机导入的账号使用真实设备 GUID；聊天请求的 `Ual-Access-Login-Type` 恒为 `6`，与账号是 QQ（1）还是微信（2）无关（1/2 只用于 `/v3` 业务接口）。
+**需要安装本地 Marvis 客户端吗？**
+不需要。0.5.2 起机器凭证可以自动生成，请求使用纯 JS 524 uskey；只有「从本机 Marvis 导入 / 从客户端登录日志导入」这两个可选登录方式依赖客户端。
 
----
+**被 4100404 拒绝了怎么办？**
+本次请求已经停止出网并进入设备冷却。等待冷却结束，避免改并发起批量重试。需要更换设备凭证时可用卡片上的手动操作。
 
-## native 文件守护（可选）
+**为什么模型名和实际跑的不一样？**
+请求里的名字是槽位；实际模型看响应头 `Marvis-Actual-Model` / `Marvis-Routed-Model`。`main-auto` 尤其会动态路由。
 
-`tools/marvis-guard/` 用于防止插件升级或重装后，`native/` 里的四个 Beacon SDK 文件缺失或变成 0 字节：
-
-- `marvis-guard.ps1` 发现文件缺失或损坏时，先从 `~/.config/magpie/marvis-native-backup/` 恢复；
-  备份也缺失时，按注册表、快捷方式、标准目录查找本机 Marvis 客户端的 `win32-native`，从客户端复制补齐。
-- `qimei36.txt` 只备份、不回填，避免覆盖 magpie 自己重新生成的设备标识。
-- 需要自动守护时，运行：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\marvis-guard\install.ps1
-```
-
-它会把脚本复制到 `%USERPROFILE%\.config\magpie\`、注册每小时运行一次的计划任务 `MagpieMarvisNativeGuard`，
-并立即执行一次建立备份基线。可运行 `.\tools\marvis-guard\marvis-guard.cmd status|on|off|run` 查看或控制。
-
----
-
-## 模型表
-
-| 槽位（请求 `model`） | 显示名 | 默认 | 图片 | 能力 |
-|---|---|---:|---|---|
-| `deepseek-v4.1-flash-official` | 同名 | ✅ **优先派遣** | ✅ 原生 | vision + tools + reasoning（low/high/max） |
-| `deepseek-v4.1-flash-external` | 同名 |  | ✅ 原生 | vision + tools + reasoning（low/high/max） |
-| `main-auto` | `auto` |  | ❌ 不保证 | 服务端按难度动态路由（L1/L2）；工具 + 思考 |
-| `deepseek-v4-flash-volcengine` | 同名 |  | ❌ 纯文本 | 工具 + 思考（low/high/max）；不支持图片 |
-| `hy4` | 同名 |  | ✅ 原生 | vision + tools + reasoning（low/high/max） |
-| `hy4-flash` | 同名 |  | ✅ 原生 | vision + tools + reasoning（low/high/max） |
-| `hunyuan-turbos-vision` | `HY-Vision-2.0-instruct` |  | ✅ 原生 | 仅 vision（无工具/思考） |
-| `venus-vision-llm` | `qwen3-vision` |  | ✅ 原生 | vision + tools（无思考） |
-
-- **优先派遣**：`deepseek-v4.1-flash-official` 是插件默认模型（`DEFAULT_MODEL`）并排第一；缺省/未指定模型时优先使用它。
-- 0.4.0 是全新实现：不再兼容旧版 18 槽位、旧模型显示名、旧数字下标别名或旧请求形状。
-- `main-auto` 没有固定模型；实际落点看响应头/流式首帧。
-
----
-
-## 请求协议与设备指纹
-
-0.4.0 对齐 Marvis `1.60.3800.x`：
-
-- `Marvis-Scene: agent_chat`、`agentTag=main`、`reqScene=0`、`taskType=user`、`clientPlatform=Windows`、`isIoa=false`
-- `Ual-Access-Login-Type` 与 uskey 的 `login_type` 恒为 `6`
-- `Ual-Access-MarvisExt` 紧凑 JSON，字段顺序：
-  `qimei36, osVersion, guid, uskey, nonce, reqScene, taskType, clientVersion, clientPlatform, clientPlatformVersion, [subScene], isIoa`
-  （不含 `originOpenID`；它只在 `busInfo` 七段里）
-- `clientVersion` / `clientPlatformVersion` 默认取当前客户端版本，也可用环境变量覆盖
-- `Marvis-Model-Level` 默认**不发送**（参考 facron2004 2026-12-17 线格式抓包核对：官方请求头里没有此头，非本仓库抓包；其注释称多发会被判风控，按风险最低处理）；仅显式 `MARVIS_MODEL_LEVEL` / `opts.modelLevel` 或 `MARVIS_MODEL_ROUTE=1` 路由返回 `model_level` 时才发送；`Marvis-Experiment-Id` 有值才带
-- 每次请求生成新的 `conv_` / `resp_` / `nonce`，uskey 按本次 `busInfo` 现签
-
-### uskey 模式
-
-| 模式 | 说明 |
-|---|---|
-| `local`（默认） | 纯 JS 本地签名 504 字符。需要真实 36 位 hex `qimei36`；缺失/格式错误直接报错，不静默随机 |
-| `native` | 官方 Beacon SDK 现签（需要客户端 `win32-native` 四件套） |
-| `MARVIS_USKEY_URL` | 外部出票服务；可作 `local` 失败时的兜底 |
-| `MARVIS_ALLOW_RANDOM_USKEY=1` | 仅开发兜底；真实上游会 `4100404` |
-
-`qimei36` 读取顺序：`MARVIS_QIMEI36` → `native/qimei36.txt` / `native/qimei.txt` → 客户端数据目录 → Beacon `getQimei()`。如果来源是 40 位 hex，本地签名要求 36 位（请直接提供 36 位）。
-
-`clientVersion` 读取顺序：`MARVIS_CLIENT_VERSION` → 客户端日志 → `1.60.3800.870`。
-`clientPlatformVersion`：`MARVIS_PLATFORM_VERSION` → 安装目录 `Application\<版本>` → `1.60.3800.92`。
-
----
-
-## 图片输入
-
-视觉桥接已移除；插件**只做图片输入格式归一**（URL / 裸 base64 / Anthropic image 转成 data URI），不再自动调用其他视觉模型生成描述。
-
-- 原生支持图片的槽位：`deepseek-v4.1-flash-official`、`deepseek-v4.1-flash-external`、`hy4`、`hy4-flash`、`HY-Vision-2.0-instruct`、`qwen3-vision`。
-- 不支持图片的槽位：`deepseek-v4-flash-volcengine`、`main-auto`（动态路由）。
-- 图片输入无法转换（无效/私网 URL/超过 20 MiB 等）时，本地返回 `400 invalid_image`。
-- 需要看图请直接选择原生视觉槽位；插件不再提供「视觉模型」面板或 `400 vision_model_required` 闸门。
-
----
-
-## 首行改写（可选）
-
-被上游内容过滤 403 拦截时，可只替换 system 提示词的**第一行**：
-
-| 选项 | 默认 | 说明 |
-|---|---|---|
-| `first_line_fallback`（被拒绝时改写首行） | **开** | 403 时用你写的那句重试一次 |
-| `first_line_always`（每个请求都改写） | 关 | 每个请求都替换首行（会先确认） |
-
-文本写在插件选项的 JSON 键 `提示词首行替换`：
-
-```json
-{ "提示词首行替换": "You are Marvis, Tencent's AI assistant." }
-```
-
-提供输入框的面板在供应商编辑器末尾；命令行更新插件后按 `Ctrl+R` 或重开窗口加载面板。开关本身点一下立即生效。
-
----
-
-## 环境变量速查
-
-| 变量 | 默认 | 作用 |
-|---|---|---|
-| `MARVIS_USKEY_MODE` | `local` | `local` 纯 JS 签名 / `native` Beacon SDK |
-| `MARVIS_QIMEI36` | 自动读取 | 36 位 hex qimei36（本地签名必需） |
-| `MARVIS_USKEY_URL` | 空 | 外部出票服务地址 |
-| `MARVIS_CLIENT_ROOT` | 自动发现 | Marvis 安装根目录 |
-| `MARVIS_CLIENT_VERSION` | 客户端/`1.60.3800.870` | Agent 版本 |
-| `MARVIS_PLATFORM_VERSION` | 客户端/`1.60.3800.92` | 平台/应用版本 |
-| `MARVIS_OS_VERSION` | `Windows-10-10.0.26200` | `MarvisExt.osVersion` |
-| `MARVIS_LOG_SERVED` | 开 | 设为 `0` 关闭 `[marvis-served]` 响应头日志 |
-| `MARVIS_MODEL_ROUTE` | 关 | 设为 `1` 启用实验性 `/v3/marvis_model_route`（未实测，默认关闭） |
-| `MARVIS_MODEL_LEVEL` | 空（不发送） | 显式设置后请求头才带 `Marvis-Model-Level`；默认不发 |
-| `MARVIS_COOLDOWN_FILE` | 系统临时目录/`magpie-marvis-cooldown.json` | 设备级 4100404 冷却状态文件路径 |
-| `MARVIS_COOLDOWN_DISABLE` | 关 | 设为 `1` 禁用冷却判定与状态写入（仅测试用） |
-
-更多环境变量见 [src/marvis/protocol.mjs](./src/marvis/protocol.mjs) 与 [src/marvis/fingerprint.mjs](./src/marvis/fingerprint.mjs) 顶部注释。
-
----
-
-## 额度与计费
-
-Marvis 免费账号每天 **1000 万计费 token**：
-
-```text
-计费 token = 缓存读取（cache_read）× 0 +（输入 + 输出）× 0.5
-```
-
-- 缓存命中免费；输入/输出五折；实际可用量通常是计费额度的 2–5 倍。
-- 额度耗尽上游回 403，magpie 会按账号路由；不是封号。
-- 插件不会调用任何刷额度/探测接口。
-
----
-
-## 4100404 / 风控与排错
-
-- `4100404`（插件返回 `403 risk_blocked`）是上游请求风控拦截，**不是登录失效或密钥错误**。插件对 `4100404` fail-fast，不自动重试，避免放大风控。
-- **设备级自动冷却**：首次 4100404 冷却 10 分钟，上一轮结束后再次触发翻倍（20 / 40 / 80，封顶 2 小时；同一轮冷却内的并发重复不升级）；冷却期内同一设备（guid）的所有账号本地直接返回 `403 risk_blocked`、不再向上游发请求；补全请求上游成功（2xx，含流式）后清除冷却。状态文件在系统临时目录 `magpie-marvis-cooldown.json`，可用 `MARVIS_COOLDOWN_FILE` 覆盖，`MARVIS_COOLDOWN_DISABLE=1` 仅测试用。
-- 先确认：**最新版 Marvis 客户端已安装并登录**、`qimei36` 可读取、`MARVIS_USKEY_MODE` 正确；再只发**一次**请求验证，不要连续重试或并发压测。
-- 如果仍然 `4100404`：停用并等待冷却（数分钟到数小时，严重时 1–3 天），先在本机官方客户端确认恢复。
-- 官方客户端当前仍可用原生 Beacon 协议；插件默认用纯 JS 本地 uskey。两者实现不同，真实风控下的放行情况以直连实测为准。
-- 其他排错：`503 header_unavailable` = qimei36/出票缺失；`401` = 登录态过期（重新登录）；`403 非法请求` = 内容过滤（可看首行改写）。
-
-详细说明见 [FIX-4100404.md](./FIX-4100404.md)。
-
----
-
-## 实测记录（2026-12-19）
-
-- **直连读图**（绕开本地网关，直接用插件 `llmHeaders()` 打 Marvis 上游）：
-  - `deepseek-v4.1-flash-external`：200，准确识别测试图 `VISION-7F3A-92`，`prompt_tokens=240`（含图片），约 1.7s。
-  - `deepseek-v4.1-flash-official`：200，准确识别 `VISION-7F3A-92`，`prompt_tokens=240`，约 5.8s。
-  - `deepseek-v4-flash-volcengine`：直连 300s 超时；对照请求里模型只收到 `<image_base64>` 文本占位、无法识图，因此按纯文本处理，不支持图片。
-- **指纹**（14 项 modelprint 探针 + 20 题推理链；opencode 1214 为参照）：五个 DeepSeek 模型 tokenizer 均为 `49/53/62/83`，同网关 GLM（47/56/不稳定/90）与 HY4（48/49/63/82）对照有区分；template-offset：raccoon +5、Marvis external/official 与 opencode +31、volcengine +84；推理链形态和错误题详见方法文档。
-- 完整方法、判读、对照和原始结果路径见 [scripts/modelprint-fingerprint-method.md](./scripts/modelprint-fingerprint-method.md) 第 9.3 节。
-
----
+**机器凭证存在哪里？**
+生成结果保存在 `~/.cache/magpie/marvis-qimei36.json`；也可以用 `MARVIS_QIMEI36` 手动指定一个 36 位 hex 值。
 
 ## 开发 / 测试
 
 ```bash
-node scripts/check.mjs      # 合规检查
-node --test                 # 离线语义测试（232 条）
-node --test tests/e2e-live.test.mjs  # 真实网关端到端（需有效登录态）
-node scripts/probe-served-model.mjs  # 直连探测实际服务模型（只读账号，不改配置）
-node scripts/modelprint-local.mjs --models ...  # 指纹探针（需要最新 Marvis 客户端）
+node scripts/check.mjs                    # 合规检查
+node --test                               # 离线语义测试
+node src/marvis/qimei-fullfake.mjs --list-presets  # 查看 32 个机器凭证预设
 ```
 
----
+## 开发文档
+
+模型指纹检测方法见 [modelprint-fingerprint-method.md](./scripts/modelprint-fingerprint-method.md)。
+
+## 参考源
+
+| 来源 | 用在哪 |
+|---|---|
+| [pigman18/magpie-marvis](https://github.com/pigman18/magpie-marvis)（MIT） | 0.5.9 运行核心、模型表、登录与设备冷却基础 |
+| [zhuweiyou/magpie-marvis](https://github.com/zhuweiyou/magpie-marvis)（MIT） | 模型表、文生图流程、插件选项与 README 结构参考 |
+| [unclecode/modelprint](https://github.com/unclecode/modelprint)（MIT） | 模型指纹探针集合（`scripts/modelprint/`） |
+| 其他第三方声明 | 见 [NOTICE.md](./NOTICE.md) |
+
+> 更新记录：[`CHANGELOG.md`](./CHANGELOG.md)
+
+Windows 原生组件维护见 [`tools/marvis-guard/README.md`](./tools/marvis-guard/README.md)。普通设备凭证生成不要求安装官方客户端；只有导入本机客户端登录或显式启用组件守护时才依赖本地客户端。
 
 ## 许可
 
-MIT。详见 [LICENSE](./LICENSE)；第三方署名与完整许可见 [NOTICE.md](./NOTICE.md) 和 [THIRD-PARTY.md](./THIRD-PARTY.md)。
+MIT。详见 [LICENSE](./LICENSE)。

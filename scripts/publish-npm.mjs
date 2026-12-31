@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 
-const PUBLISH_AS = "@pigman18/magpie-marvis"
+const PUBLISH_AS = "@xiaobaozheng/magpie-marvis-fix"
 const file = new URL("../package.json", import.meta.url)
 const pkg = JSON.parse(readFileSync(file, "utf8"))
 if (pkg.name !== PUBLISH_AS) {

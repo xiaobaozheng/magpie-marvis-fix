@@ -1,22 +1,175 @@
 # 更新记录
 
 > 每个版本一节，**一条一行**，说用户能感知的变化。
-> 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
-## 未发布
+## 0.6.0 — 2026-12-31
 
-**加（native 指纹文件自愈与提取脚本定位）**
+- 以 pigman18 v0.5.9 同步运行核心，保留 Windows 安装路径发现和 `marvis-guard` 原生组件维护工具。
+- 增加 Chat Completions 参数归一：developer 映射为 system，兼容两种 token 上限、reasoning 字段和流式 usage 选项。
+- 修复空、缺失和 null 工具定义；Responses 的扁平 function 工具也补齐对象参数。
+- 明确 4100404 后立即停止并冷却；移除自动更换设备凭证重试，旧选项不再生效。
+- 一般 403 不再假定是内容过滤。4100406 不改写指令、不折叠角色、不重放，保留业务码。
+- 保留 JSON 与 SSE 的真实类型；取消请求直接返回 Abort，不再误报 503。
+- 按设备限制发起频率与完整流式生命周期并发；排队取消和响应体取消会释放名额。
+- 对话的临时网络故障及 408 / 502 / 503 / 504 默认额外尝试一次。Retry-After 超过等待预算时直接交还上游响应。
+- 文生图的提交、轮询、下载共用设备发起窗口。排队时若触发冷却会停止后续请求，迟到的成功响应也会保留新冷却。
+- 保留嵌套错误中的具体业务码、文生图 429 的 Retry-After 和请求 ID。宿主取消请求时同步中止输入图片下载。
+- 兼容宿主通过 Request 对象传入对话正文、请求头和取消信号。
+- 增加结构化诊断记录，使用请求 ID 关联尝试，不记录提示词、登录凭据或设备标识。
+- 旧版无 id 数组按已知来源顺序迁移，避免 `main-auto` 被套到其他模型；已知迁移结果幂等。
+- 独立仓库改用 `@xiaobaozheng/magpie-marvis-fix` 元数据。
+- ⚠ **破坏性变更** 旧首行替换面板和自动更换设备凭证选项已移除。旧模型数组出现迁移警告时需重新选择缺失条目。
 
-- 新增 `tools/marvis-guard/`：`marvis-guard.ps1` 在 `plugins/node_modules/magpie-marvis*/native/` 里
-  发现 `beacon_napi.node` / `qimei.dll` / `beacon_sdk.dll` / `beacon_wrapper.dll` 缺失或为 0 字节时，
-  优先从 `~/.config/magpie/marvis-native-backup/` 恢复；备份缺失时，按注册表 / 快捷方式 / 标准目录
-  查找本机 Marvis 客户端的 `win32-native`，从客户端复制补齐，并用 `fingerprintStatus()` 验证后写日志。
-- 新增 `marvis-guard-toggle.ps1` / `marvis-guard.cmd`：`status` / `on` / `off` / `run`，开关的是计划任务
-  `MagpieMarvisNativeGuard`（登录触发，之后每小时一次）。
-- 新增 `install.ps1`：一条命令安装，`-Uninstall` 移除计划任务。
-- `qimei36.txt` 只备份不回填，避免盖掉 magpie 自己重新生成的标识。
-- 重写 `tools/extract-native.mjs` 的目录发现逻辑：优先读取 Windows 注册表中的 Marvis `InstallPath` / 卸载项，
-  其次查开始菜单与桌面快捷方式，标准目录仅作兜底；支持命令行参数和 `MARVIS_HOME` 手动指定安装目录。
+## 0.5.9 — 2026-12-31
+
+**得益于机器凭证可随时重新申请、不再顾忌风控，探测并放开了一批此前存疑的模型槽位**
+
+- 背景：qimei36 机器凭证支持自动生成、4100404 后自动申请新凭证（0.5.2 起），本轮据此不再保守，对之前存疑的 Marvis 模型槽位逐个实测探测（`scripts/probe-model-slots.mjs` + WSL2 magpie），放开并纳入确认可用的槽位。
+- 模型表最终 15 条（14 对话 + `marvis-image`）：在 0.5.3 的 10 个对话槽位基础上，新增 `deepseek-v3.2`（能力未实测，保守只声明纯文本）、`deepseek-v4-pro-official`、`deepseek-v4-pro-external`（能力沿用 0.5.0 表）、`grounder-model`（能力未实测，保守只声明纯文本）。
+- 移除 `kimi-k2.5` 本地拦截（`UNAVAILABLE_MODEL_IDS` 清空；放开后实测上游仍 500 / 5104002，交给上游响应）。
+- 撤销 `hunyuan-2.0-instruct-20251111` 的纳入（不作为对外模型槽位）。
+- 新增 `scripts/probe-model-slots.mjs`（槽位批量探测）与 `docs/research/marvis-slot-fingerprints.md`（31 个对话槽位指纹与实际模型对比，含「已启用」列）。
+
+## 0.5.8 — 2026-12-31
+
+**纳入 hunyuan-2.0-instruct-20251111（模型表 16 条）**
+
+- 新增槽位 `hunyuan-2.0-instruct-20251111`（前 4 位指纹 0/0/0/0 组唯一槽位，实际 served=自身；能力沿用 2api 表声明），模型表共 16 条（15 对话 + marvis-image）。
+- `docs/research/marvis-slot-fingerprints.md` 的该行标记「已启用」，文首「已启用」列口径与 0/0/0/0 分组小节同步为 0.5.8 的 15 个对话槽位（表中共 16 条 = 15 对话 + `marvis-image`）。
+- README / registry 摘要与 `scripts/probe-model-slots.mjs` 槽位分组同步。
+
+## 0.5.7 — 2026-12-31
+
+**纳入 grounder-model（模型表 15 条）**
+
+- 新增槽位 `grounder-model`（指纹 47/58/60/57 · +9，实际 served=server:275432；能力未实测，保守只声明纯文本）；模型表共 15 条（14 对话 + marvis-image）。
+- `docs/research/marvis-slot-fingerprints.md` 的 `grounder-model` 行标记「已启用」，文首「已启用」列口径同步为 0.5.7 的 14 个对话槽位（表中共 15 条 = 14 对话 + `marvis-image`）。
+- README / registry 摘要与 `scripts/probe-model-slots.mjs` 槽位分组同步。
+
+## 0.5.6 — 2026-12-31
+
+**模型表收敛为 14 条 + 移除 kimi-k2.5 本地拦截 + 新增槽位指纹全采集文档**
+
+- 移除 `kimi-k2.5` 本地拦截：`UNAVAILABLE_MODEL_IDS` 改为空；放开后实测上游仍返回 500 / 5104002，不再由插件本地 404，交给上游响应（配置合并也不再删除它，作为默认表外旧条目保留）。
+- 模型表回到 0.5.3 的 11 条并补 3 条（`deepseek-v3.2`、`deepseek-v4-pro-official`、`deepseek-v4-pro-external`），共 14 条（13 对话 + marvis-image）；`deepseek-v3.2` 能力未实测保守只声明纯文本，`pro-official` / `pro-external` 能力沿用 0.5.0 表。
+- 新增独立全采集文档 `docs/research/marvis-slot-fingerprints.md`：31 个对话槽位指纹与实际模型对比，含「已启用」列（对应本版模型表）。
+- README / registry 摘要与 `scripts/probe-model-slots.mjs` 槽位分组同步。
+
+## 0.5.5 — 2026-12-31
+
+**二轮全网来源补入 10 个槽位（模型表 32 条）**
+
+- 新增 4 个模型槽位：`deepseek-v4.1-flash-h20`、`hy4-preview`（按同家族声明 reasoning/tools/vision + 三挡 efforts）、`deepseek-v3.2`（能力未实测，只声明纯文本）、`ark_deepseek-v4-flash-ga-260731`（按 `deepseek-v4-flash-volcengine` 声明 reasoning/tools + 三挡 efforts）。
+- 新增 6 个上游内部组件槽位：`qwen-finetune-Dpo-router-1112`、`memory-episode-rewrite`、`qwen-memory-compression-int8`、`grounder-model`、`observation-compress-model`、`record-model`；能力未实测，保守只声明纯文本。
+- 以上 10 个槽位 2026-12-31 在 WSL2 magpie 实测 HTTP 200；来源：yy158358/Marvis-proxy-public Issue #3 与 v0.3.7 槽位表、Zhengyuuuui/marvis2api、MiraiHub PR #207。
+- 模型表共 32 条（31 对话 + marvis-image）；README / registry 摘要与 `scripts/probe-model-slots.mjs` 槽位分组同步。
+
+## 0.5.4 — 2026-12-31
+
+**补回 Marvis 模型槽位（模型表 22 条）**
+
+- 补回 0.5.1 精简掉的 7 个槽位：`deepseek-v4-pro-official`、`deepseek-v4-pro-external`、`hy3-preview-agent-real`、`file-auto`、`computer-auto`、`browser-auto`、`app-auto`；能力声明沿用 0.5.0 模型表。
+- 新增 4 个历史槽位：`hy3`、`hy3-preview-agent`、`hunyuan-2.0-instruct-20251111`（沿用 2api 表）、`qwen-finetune-Dpo-1020`（能力未实测，保守只声明纯文本）。
+- 以上 11 个槽位 2026-12-31 在 WSL2 magpie 网关实测 HTTP 200；模型表共 22 条（21 对话 + marvis-image），新增探测脚本 `scripts/probe-model-slots.mjs`。
+- README / registry 摘要同步模型列表。
+
+## 0.5.3 — 2026-12-30
+
+**qimei 设备预设扩充到 32 个商用台式机机型**
+
+- 预设配置从 `src/marvis/qimei-fullfake.mjs` 迁移到 `src/marvis/qimei-presets.json`；在原有 8 个基础上补充 Lenovo / Dell / HP / ASUS / Acer 常见企业统一采购机型，覆盖 ThinkCentre、启天、OptiPlex、ProDesk / EliteDesk、ExpertCenter、Veriton。
+- 每个预设保持 CPU / GPU / 磁盘 / 网卡 / BIOS / 序列号自洽，`model`、`boardSn`、`diskSn` 唯一；新增 `--list-presets` 和预设结构校验测试。
+
+## 0.5.2 — 2026-12-30
+
+**qimei 自动生成 / 4100404 自动换凭证 + 官方 system 模板前置**
+
+- 移除「设备凭证（qimei36）」面板（`magpie.panels` / `panel/`）与「机器凭证」插件选项；qimei36 读取顺序改为 `MARVIS_QIMEI36` → 生成缓存 `~/.cache/magpie/marvis-qimei36.json` → `native/qimei36.txt` → 本机 Marvis 客户端数据，都没有时自动生成（整份伪造真机设备画像，8 个预设）。
+- 新增插件选项「被上游拒绝时申请新的机器凭证」（`regen_qimei_on_risk`，默认开）：上游 4100404 时自动申请一枚新 qimei36 并重试一次；10 分钟内最多 3 次，用尽或生成失败进入原 4100404 冷却（10→120 分钟）。
+- 新增用量卡片操作「生成机器凭证」（`auth.action`）：手动生成一枚新 qimei36 写入缓存，下一个请求生效。
+- 首行处理改为官方 system 模板前置（对齐 zhuweiyou/magpie-marvis）：插件选项换成 `official_system_always`（默认关，仅 403 内容过滤后前置官方 Marvis system 模板重试一次；开启则每个带 system 的请求都前置），不再替换调用方 system 首行；移除 `first_line_fallback` / `first_line_always`。
+- 修复：`dev18` 按 `(openid, qimei36)` 稳定派生（不再每次随机）。
+
+> 起因：本机客户端 4100404 风控排查；qimei36 改为可自动生成并复用的真机级凭证，首行兜底对齐 zhuweiyou/magpie-marvis。
+
+## 0.5.1 — 2026-12-29
+
+**精简模型表（去掉 7 个重复转发的旧槽位）**
+
+- 删除 `deepseek-v4-pro-external`、`deepseek-v4-pro-official`、`hy3-preview-agent-real`、`file-auto`、`computer-auto`、`browser-auto`、`app-auto`：zhuweiyou 2026-12-29 直连逐槽位实测它们只是转发到 `deepseek-v4.1-flash-external`（`hy3-preview-agent-real` → `hy4-flash`）的重复条目。
+- 模型表共 11 条（10 对话 + 1 文生图）；用户旧配置里已有的这些槽位在合并配置时仍原样保留，不本地 404。
+- README / registry 摘要同步模型列表。
+
+> 起因：zhuweiyou/magpie-marvis 的 PR #14 精简模型列表后同步跟进。
+
+## 0.5.0 — 2026-12-29
+
+**恢复维护 + 新增模型槽位与文生图**
+
+- 恢复为个人自用维护（撤销 0.4.11 的停更说明）；优先推荐使用 [zhuweiyou/magpie-marvis](https://github.com/zhuweiyou/magpie-marvis)。
+- 新增 7 个对话槽位：`deepseek-v4-flash-official`（实际落点 1214）、`deepseek-v4-pro-official`、`hy3-preview-agent-real`、`file-auto`、`computer-auto`、`browser-auto`、`app-auto`。
+- 新增文生图模型 `marvis-image`：`/v1/images/generations` → Marvis A2A `vedas.image`（提交 → 轮询 → 下载产物），返回 OpenAI images 形状的 `b64_json`；`/images/edits` 返回 400；对话里选 `marvis-image` 本地 404 引导去「图像生成」。
+- 模型表共 18 条（17 对话 + 1 文生图）。
+
+> 起因：对比 zhuweiyou/magpie-marvis 的模型槽位与生图实现后移植；其 1214 首字波动较大，改为个人自用维护，优先推荐 zhuweiyou/magpie-marvis。
+
+## 0.4.11 — 2026-12-29
+
+**停止维护**
+
+- 本仓库停止维护，0.4.10 是最后一个功能版本；推荐改用 [zhuweiyou/magpie-marvis](https://github.com/zhuweiyou/magpie-marvis)（`magpie plugin add @zhuweiyou/magpie-marvis`）：模型槽位更全（含 deepseek-v4-flash-official → deepseek-v4.1-flash-1214 等）、支持 marvis-image 文生图、纯 JS qimei36 不依赖本机客户端。
+- README、registry 摘要、GitHub 仓库描述同步为停更说明。
+
+> 起因：2026-12-29 对比 zhuweiyou/magpie-marvis 后决定停更并推荐。
+
+## 0.4.10 — 2026-12-29
+
+**修复（4100406：system 折叠为 user 重试）**
+
+- 上游 `403 + 4100406 非法请求`（不接受 system 角色里的任何非空白文本，与首行无关）时，改为把 `system` / `developer` 折叠成 `user` 角色后重试一次：`messages[]` 原位改角色、原文不改，顶层 `system` / `instructions` 折入首条 user；不再走「换首行」兜底（换首行后 system 仍非空白，必再 403）。
+- 4100406 的诊断与「首行内容过滤」分开：折叠重试仍失败时返回专门的 4100406 文案，不再提示「首句被当成了身份指纹」。
+
+> 起因：issue #10（2026-12-29 实测：4100406 与 system 首行写什么无关，折叠 system→user 后 200）。
+
+## 0.4.9 — 2026-12-29
+
+**基于 0.4.6 的登录与纯 JS 524 请求算法移植**
+
+- 恢复 `deepseek-v4.1-flash-router`、`deepseek-v4-pro-external` 两个模型槽位（共 10 个槽位；不含 h20）。
+- 首行文本改由插件内置维护，内容取自本机官方客户端 `main-auto` / `agent_chat` 抓包日志的 `# 角色定位`；设置面板隐藏「首行文本」编辑，只保留设备凭证；403 兜底与「每个请求都改写首行」统一使用内置文本，旧文本选项不再生效。
+- 移植本机 Marvis 新客户端登录态解析：支持 `MarvisHost.log` 的 `account.onLoginStateChanged` raw_params 格式，并在进程内存读不到时回退最新登录日志。
+- OAuth 登录成功后补发官方 `/v3` 初始化请求（配置文件、开关、EasyControl 设备注册与 `-2107` 自动创建设备、记录白名单、自定义模型列表）；初始化失败不阻塞登录。
+- 请求算法改为纯 JS 离线 524 uskey，运行时不启动官方 sandbox / exe、不加载本地 DLL；本地 504 算法仅保留在单元测试中做固定向量验证。
+- 不包含 0.4.8 的请求闸门、面板首行移除之外的 UI 调整与模型 h20 槽位。
+
+## 0.4.6 — 2026-12-25
+
+**修复（Linux 桌面可以正常打开隔离浏览器登录）**
+
+- Linux 登录不再误报「没有找到可用的 Chromium 内核浏览器」：候选改为真实可执行路径（`/usr/bin/google-chrome`、`/opt/google/chrome/`、`/usr/bin/chromium`、`/snap/bin/chromium` 等），并扫描 `PATH` 里的自定义安装位置，同时覆盖 Brave / Edge / Vivaldi / Opera（原来误把 `~/.config/google-chrome` 这个 profile 目录当成了浏览器程序）。
+- Linux 以 root 运行 magpie 时自动给隔离浏览器加 `--no-sandbox`（否则 Chrome 拒绝启动），并加 `--disable-dev-shm-usage` 避免小内存 VM 崩溃；普通用户仍保留 Chrome 沙箱。
+- 浏览器启动失败（不可执行、启动后立即退出）时立即给出可读原因，不再等满 5 分钟；Linux 找不到浏览器时提示安装 Google Chrome / Chromium，或改用「QQ / 微信登录（粘贴回调地址）」。
+
+## 0.4.5 — 2026-12-25
+
+**新增（面板设备凭证 + 最新客户端版本记录）**
+
+- 供应商设置面板改名为「Marvis 设置」，新增「设备凭证（qimei36）」输入行：打开设置时默认填入本机 Marvis 客户端的 qimei36（可直接复制到 Linux / Docker 填写），也可手动填写 36 位 hex 覆盖；留空或与本机值相同 = 自动从客户端读取，环境变量 `MARVIS_QIMEI36` 优先级更高；无效格式不保存（面板沙箱无法提供「获取凭证」按钮）。
+- 插件宿主启动时把本机 qimei36 写入运行时文件 `panel/local-qimei.js` 供面板预填（`.gitignore` 忽略、不进 npm 包；只含 qimei36，不含登录 token）。
+- README 与 `docs/research/modelprint-fingerprint-method.md` 记录 2026-12-25 实测最新客户端：`Application 1.60.3800.108` / `win32-native 1.60.3800.813` / `MarvisAgent 1.60.3800.870` / `MarvisHost 1.60.3800.89`；`marvis/deepseek-v4.1-flash-official` 14 项指纹复测（`err-maxtokens` 变为 `accepted 10^9 (silently capped)`，其余不变），模型仍为 8 个槽位。
+
+## 0.4.4 — 2026-12-22
+
+**改（提取 native 工具支持自定义安装目录）**
+
+- `tools/extract-native.mjs` 查找顺序改为：命令行参数 / `MARVIS_HOME` → Windows 注册表（`Tencent\Marvis\InstallPath`、卸载项、App Paths）→ 开始菜单/桌面快捷方式 → `Program Files` / `LOCALAPPDATA` 等标准目录兜底；要求 4 个 native 文件齐全且非空，按版本号数值排序取最高版本，自定义安装路径（如 `D:\app\Marvis`）也能自动定位（#4，xiaobaozheng）。
+
+## 0.4.3 — 2026-12-22
+
+**改（默认同一时间只用一个账号）**
+
+- 插件默认声明 `maxAccounts: 1`（`package.json` 的 `magpie.maxAccounts` 与 auth hook 的 `maxAccounts`）：magpie 同一时间只使用 1 个 Marvis 账号（其余账号作为 reserve，当前账号不可用时才接手），避免并发请求在多个账号间分散触发 4100404。
+- **建议用户把 Marvis 的路由改为「用完再换」（`drain`）**：在 magpie 的 Marvis 提供商设置里把路由改成「用完再换 / Until used up」，或运行 `magpie provider set marvis routing=drain`（想按每小时剩余额度优先的可选 `pace-drain`）。配合默认的 `maxAccounts: 1`，就会一直用一个账号直到额度用尽再换下一个，而不是并发轮转到多个账号，降低触发 4100404 风控的概率；默认的 `order` / `smart` 在并发占满时仍可能让位给其他账号。
 
 ## 0.4.2 — 2026-12-20
 
@@ -54,7 +207,7 @@
   - 直连 Marvis 上游实测：official/external 准确识别测试图 `VISION-7F3A-92`；
     volcengine 直连 300s 超时，且上游收到的是 `<image_base64>` 截断文本占位、无法识图。
 - **纯 JS 本地 uskey（默认）**：新增 `src/marvis/local-uskey.mjs`（MiraiHub MIT 算法，
-  见 [THIRD-PARTY.md](./THIRD-PARTY.md)）；`MARVIS_USKEY_MODE=local|native`，默认 `local`，
+  见 [NOTICE.md](./NOTICE.md)）；`MARVIS_USKEY_MODE=local|native`，默认 `local`，
   保留 native Beacon 与 `MARVIS_USKEY_URL`；缺 36 位 hex qimei36 时显式报错，不静默随机。
 - **请求形状更新**（`src/marvis/protocol.mjs`）：`Marvis-Scene: agent_chat`、`agentTag=main`、
   `reqScene=0`、`taskType=user`、`clientPlatform=Windows`、`isIoa=false`；聊天请求
@@ -76,7 +229,7 @@
 - **文档与指纹工具**：README / FIX-4100404 重写为全新插件说明并声明最新客户端要求；
   加入 `scripts/modelprint-*` 与 `scripts/modelprint/`（unclecode/modelprint 0.8.0，MIT），
   2026-12-19 指纹与直连读图结果记录在
-  [scripts/modelprint-fingerprint-method.md](./scripts/modelprint-fingerprint-method.md) 9.3。
+  [docs/research/modelprint-fingerprint-method.md](./docs/research/modelprint-fingerprint-method.md) 9.3。
 - **测试**：226 tests / 222 pass / 4 skipped（e2e-live 需凭据）；含协议形状、固定向量 uskey、
   模型表、响应头解析、model_route mock 单测。
 

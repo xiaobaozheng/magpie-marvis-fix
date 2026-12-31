@@ -45,7 +45,7 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "npm_name=@pigman18/magpie-marvis" >> "$GITHUB_OUTPUT"
+          echo "npm_name=@xiaobaozheng/magpie-marvis-fix" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies (if any)
         run: |

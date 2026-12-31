@@ -3,6 +3,21 @@
 This project is released under the MIT License (see `LICENSE`). The following
 third-party work is included or adapted in this repository.
 
+## pigman18/magpie-marvis
+
+- Project: [pigman18/magpie-marvis](https://github.com/pigman18/magpie-marvis)
+- Version: v0.5.9
+- License: MIT
+- Included work: primary runtime and test implementation under `src/` and `tests/`.
+
+## zhuweiyou/magpie-marvis
+
+- Project: [zhuweiyou/magpie-marvis](https://github.com/zhuweiyou/magpie-marvis)
+- Version: v0.17.0
+- License: MIT
+- Adapted work: request parameter compatibility, tool-schema completion,
+  request throttling design, model-config migration, and plugin-option design.
+
 ## MiraiHub — local uskey signing algorithm
 
 - Project: MiraiHub

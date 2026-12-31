@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-process.env.MARVIS_USKEY_MODE = "local"
+process.env.MARVIS_USKEY_MODE = "offline"
 process.env.MARVIS_QIMEI36 = "0123456789abcdef0123456789abcdef0123"
 process.env.MARVIS_NATIVE_DIR = "Z:\\__no_such_marvis_native__"
 process.env.MARVIS_CLIENT_ROOT = "Z:\\__no_such_marvis_client__"
@@ -179,17 +179,14 @@ test("上游成功 200 后清除冷却与退避轮次", async () => {
   assert.equal(afterOk.remainingMs, 10 * 60_000, "成功响应后冷却与退避轮次应被清除")
 })
 
-test("403 非法请求兜底重试撞上 4100404：记冷却并返回 403 risk_blocked", async () => {
+test("403 非法请求直接停止，不改写指令、不重试，也不误记风控冷却", async () => {
   const GUID_D = "d".repeat(32)
   const loader = await loaderHook()(async () => authOf(GUID_D, "5"))
   let calls = 0
   const realFetch = globalThis.fetch
   globalThis.fetch = async () => {
     calls += 1
-    if (calls === 1) {
-      return jsonResponse({ code: 403, msg: "非法请求", type: "permission_error" }, 403)
-    }
-    return riskResponse()
+    return jsonResponse({ code: 403, msg: "非法请求", type: "permission_error" }, 403)
   }
   try {
     const init = chatInit()
@@ -200,12 +197,12 @@ test("403 非法请求兜底重试撞上 4100404：记冷却并返回 403 risk_b
     ]
     init.body = JSON.stringify(body)
     const res = await loader.fetch(CHAT_URL, init)
-    assert.equal(calls, 2, "首次 403 非法请求后应换首行重试一次")
+    assert.equal(calls, 1, "一般 403 不自动重放")
     assert.equal(res.status, 403)
     const out = await res.json()
-    assert.equal(out.error.code, "risk_blocked", "重试的 4100404 不能被吞成 content_filtered")
-    assert.match(out.error.message, /冷却/)
-    assert.ok(riskCooldownRemainingMs(GUID_D, "") > 0, "重试撞上 4100404 也必须记冷却")
+    assert.equal(out.error.code, "request_rejected")
+    assert.equal(out.error.upstreamStatus, 403)
+    assert.equal(riskCooldownRemainingMs(GUID_D, ""), 0)
   } finally {
     globalThis.fetch = realFetch
   }
