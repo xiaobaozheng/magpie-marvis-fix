@@ -1,6 +1,6 @@
 {
   "name": "@xiaobaozheng/magpie-marvis-fix",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Windows-focused maintenance and reliability fork of the Magpie Tencent Marvis provider. Includes Marvis 0.5.9 core, request normalization, full-stream concurrency control, stable upstream errors, model configuration migration and optional native-file repair.",
   "type": "module",
   "main": "./index.mjs",

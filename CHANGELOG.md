@@ -2,6 +2,11 @@
 
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 
+## 0.6.1 — 2027-01-01
+
+- 安装说明对齐 Pigman：新增 Add to magpie 按钮、设置页编号步骤和命令行等价写法。
+- 首次发布到 npm：`@xiaobaozheng/magpie-marvis-fix`，推荐从插件页、npm 或 GitHub 安装。
+
 ## 0.6.0 — 2026-12-31
 
 - 以 pigman18 v0.5.9 同步运行核心，保留 Windows 安装路径发现和 `marvis-guard` 原生组件维护工具。
