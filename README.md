@@ -8,21 +8,38 @@
 
 > **本仓库目前以个人自用为主，更新不一定及时。** 本插件为非官方项目，与腾讯公司无关。
 
-## 在 Magpie 里安装
+## 在 magpie 里安装
 
-如果已安装其他来源的 Marvis 插件，请先在 **设置 → 插件** 中停用它，避免两个插件同时提供 `marvis`。
+<p>
+  <a href="https://usemagpie.ai/p/@xiaobaozheng/magpie-marvis-fix">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://usemagpie.ai/img/add-to-magpie-light.svg">
+      <img src="https://usemagpie.ai/img/add-to-magpie.svg" alt="Add to magpie" width="176" height="40">
+    </picture>
+  </a>
+</p>
 
-在 **设置 → 插件 → 添加插件** 中输入 `github:xiaobaozheng/magpie-marvis-fix`，或在终端执行以下命令。
+点击上面的按钮会打开 magpie 的插件页并弹出 `@xiaobaozheng/magpie-marvis-fix` 的详情，确认后点「安装」即可（链接本身不会自动安装）。
 
-```powershell
-magpie plugin add github:xiaobaozheng/magpie-marvis-fix
+1. 打开 magpie → **设置 → 插件 → 添加插件**
+2. 填入 npm 包名 `@xiaobaozheng/magpie-marvis-fix`，或 GitHub 仓库地址 `https://github.com/xiaobaozheng/magpie-marvis-fix`
+3. 装好后到 **设置 → 供应商**，启用 **腾讯 Marvis**
+4. 在该供应商下点 **添加账号**，用 QQ / 微信登录（推荐自动打开的隔离浏览器）
+5. 在模型列表里选一个 `marvis/...` 模型即可开始对话
+
+命令行等价写法：
+
+```bash
+magpie plugin add @xiaobaozheng/magpie-marvis-fix
+magpie plugin login marvis
+magpie provider on marvis
 ```
 
-运行 `magpie plugin list`，确认 `github:xiaobaozheng/magpie-marvis-fix` 显示为 `on`，包名为 `@xiaobaozheng/magpie-marvis-fix`。这个来源跟随本仓库的 `main` 分支更新。
+如果是从本机源码安装，也可以在 magpie 里选择本地目录或填本地路径；更新后重新执行一次 `magpie plugin add` 覆盖即可。
 
-如需本地安装，请从 [GitHub Releases](https://github.com/xiaobaozheng/magpie-marvis-fix/releases) 下载 `.tgz` 附件，解压后添加含有 `package.json` 和 `index.mjs` 的 `package` 目录。也可在该目录中用 PowerShell 执行 `magpie plugin add (Get-Location).Path`。
+如果已安装其他来源的 Marvis 插件，请先在 **设置 → 插件** 中停用它，避免两个插件同时提供 `marvis`。从 GitHub 安装仍然可用：`magpie plugin add github:xiaobaozheng/magpie-marvis-fix`，这个来源跟随本仓库的 `main` 分支更新。
 
-到 **设置 → 供应商** 启用 **腾讯 Marvis**，添加账号并完成 QQ 或微信登录，再选择 `marvis/...` 模型。
+如需离线安装，请从 [GitHub Releases](https://github.com/xiaobaozheng/magpie-marvis-fix/releases) 下载 `.tgz` 附件，解压后添加含有 `package.json` 和 `index.mjs` 的 `package` 目录。也可在该目录中用 PowerShell 执行 `magpie plugin add (Get-Location).Path`。
 
 从旧版升级时，8、11 和 17 项无 ID 模型数组按各版本原有顺序迁移。遇到 `[marvis-config]` 警告时，请重新选择缺少名称和 ID 的条目。原首行替换面板及自动更换设备凭证选项已移除。
 
