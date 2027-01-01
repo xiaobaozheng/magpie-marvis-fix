@@ -18,7 +18,8 @@
 //     → 归一成真实显示名，`apiId` 保留上游槽位名；纯数字旧下标不再做别名映射
 //   · 默认表外的手工 / 旧槽位（`app-auto` / `file-auto` / `computer-auto` / `browser-auto` …）
 //     → **原样保留**，键 / id / name 都不改写成别的模型（纯数字旧下标无合法 id 才丢弃）
-//   · 只有 `isUnavailableModel` 明确判为不可用的条目（当前只有 `kimi-k2.5`）被删除
+//   · 只有 `isUnavailableModel` 明确判为不可用的条目被删除（名单当前为空；历史上 `kimi-k2.5`
+//     因 5104002 被拦，0.5.6 放开后实测上游仍 500/5104002，已从名单移除）
 //
 // 边界一句话：**不可用 denylist + 其余保留**。默认表（TABLE）是**对外展示目录**，
 // 不是上游可用性的全集 —— 旧真实槽位不在目录里，但上游仍返回 200，删掉就是误伤用户配置。
@@ -33,6 +34,58 @@ import {
   displayModelId,
   isUnavailableModel,
 } from "../context.mjs"
+
+// 旧版 hosts 有时把完整模型列表存成无 id 的数组。位置只对已知快照有含义，
+// 不能拿当前模型表的前几项去猜，否则同一份配置会在升级后指向别的模型。
+const LEGACY_SLOT_ORDERS = Object.freeze({
+  8: Object.freeze([
+    "deepseek-v4.1-flash-official",
+    "deepseek-v4.1-flash-external",
+    "main-auto",
+    "deepseek-v4-flash-volcengine",
+    "hy4",
+    "hy4-flash",
+    "hunyuan-turbos-vision",
+    "venus-vision-llm",
+  ]),
+  11: Object.freeze([
+    "deepseek-v4.1-flash-official",
+    "deepseek-v4.1-flash-external",
+    "deepseek-v4.1-flash-router",
+    "deepseek-v4-pro-external",
+    "deepseek-v4.1-flash-h20",
+    "main-auto",
+    "deepseek-v4-flash-volcengine",
+    "hy4",
+    "hy4-flash",
+    "hunyuan-turbos-vision",
+    "venus-vision-llm",
+  ]),
+  17: Object.freeze([
+    "deepseek-v4.1-flash-external",
+    "deepseek-v4-pro-external",
+    "deepseek-v4.1-flash-official",
+    "deepseek-v4-flash-official",
+    "deepseek-v4-pro-official",
+    "deepseek-v4-flash-volcengine",
+    "hy3-preview-agent-real",
+    "hy4",
+    "hy4-flash",
+    "hunyuan-turbos-vision",
+    "venus-vision-llm",
+    "main-auto",
+    "file-auto",
+    "computer-auto",
+    "browser-auto",
+    "app-auto",
+    "marvis-image",
+  ]),
+})
+
+function legacyArrayModel(length, index) {
+  const slot = LEGACY_SLOT_ORDERS[length]?.[index]
+  return slot ? toDisplayName(slot) : undefined
+}
 
 /**
  * 候选值 → 去掉首尾空白的字符串。
@@ -162,30 +215,35 @@ export function mergeModels(defaults, user) {
   /** @type {Record<string, any>} */
   const out = {}
   const seen = new Set()
+  let droppedLegacyEntries = 0
 
   if (Array.isArray(user)) {
-    // 旧版：数组下标就是 TABLE 顺序。按位置认回槽位名，字段仍用用户的。
-    // ⚠ 条目自带可归一的 id（数字下标 / 槽位名 / 显示名）→ 用它；否则用位置。
+    // 已知长度的旧数组只能按该版本的位置解释；数字 id 只是当时的数组下标，
+    // 不能拿去匹配当前目录。明确的名字或 apiId 则始终优先，并原样保留。
     user.forEach((um, index) => {
       if (!um || typeof um !== "object" || Array.isArray(um)) return
-      const positional = defaultIds[index]
-      const hasOwnId = um.id !== undefined && um.id !== null && um.id !== ""
-      const matched = hasOwnId
-        ? matchDefaultKey(defaults, um.id, um.apiId)
-        : positional && defaults[positional]
-          ? positional
-          : undefined
-      if (matched) {
-        out[matched] = mergeModel(um, defaults[matched], matched)
-        seen.add(matched)
+      if (isUnavailableEntry(um.id, um.apiId)) return
+
+      const ownId = keepableId(um.id, um.apiId)
+      if (ownId) {
+        const matched = matchDefaultKey(defaults, ownId, um.apiId)
+        const id = matched ?? ownId
+        out[id] = matched ? mergeModel(um, defaults[matched], matched) : keepModel(um, id)
+        seen.add(id)
         return
       }
-      // 不在展示目录里：只有 denylist 明确判死的才删，其余原样保留
-      if (isUnavailableEntry(um.id, um.apiId)) return
-      const id = hasOwnId ? keepableId(um.id, um.apiId) : undefined
-      if (!id) return // 没有可用的名字（越界纯数字下标）→ 无法保留
-      out[id] = keepModel(um, id)
-      seen.add(id)
+
+      const legacyId = legacyArrayModel(user.length, index)
+      if (legacyId) {
+        const matched = defaults[legacyId] ? legacyId : undefined
+        out[legacyId] = matched ? mergeModel(um, defaults[matched], matched) : keepModel(um, legacyId)
+        seen.add(legacyId)
+        return
+      }
+
+      // 未知长度的无名字数组没有可靠的槽位含义。丢条目比猜错模型安全，
+      // 但必须让用户看见，而不是静默消失。
+      droppedLegacyEntries += 1
     })
   } else if (user && typeof user === "object") {
     for (const [key, um] of Object.entries(user)) {
@@ -197,13 +255,19 @@ export function mergeModels(defaults, user) {
         seen.add(matched)
         continue
       }
-      // 不在展示目录里：denylist 删（如 kimi-k2.5），其余保留（如 app-auto）
+      // 不在展示目录里：denylist 命中才删（当前名单为空），其余保留（如 app-auto）
       if (isUnavailableEntry(key, um.id, um.apiId)) continue
       const id = keepableId(key, um.id, um.apiId)
       if (!id) continue
       out[id] = keepModel(um, id)
       seen.add(id)
     }
+  }
+  if (droppedLegacyEntries > 0) {
+    console.warn(
+      `[marvis-config] 旧模型数组长度为 ${user.length}，其中 ${droppedLegacyEntries} 项没有可用的模型名称；` +
+        "无法安全迁移，已跳过。请在 Magpie 的模型设置里重新选择这些模型。",
+    )
   }
 
   // 默认表里有、用户没有的 → 追加（新版本新增的模型）

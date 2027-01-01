@@ -11,7 +11,7 @@
 //     → 10 → 20 → 40 → 80 → 封顶 120 分钟；
 //   · 冷却到期后 remaining 返回 0，但退避轮次继续保留，直到 `until + MAX_RISK_COOLDOWN_MS <= now`
 //     才清理该键（重新从 10 分钟起算）；
-//   · 冷却期内上游成功（2xx）→ clearRiskCooldown 删除该键，退避轮次归零。
+//   · 冷却到期后发起的新请求成功（2xx）才归零退避轮次。并发旧请求的结果不解除冷却。
 //
 // 状态文件：默认 `os.tmpdir()/magpie-marvis-cooldown.json`，`MARVIS_COOLDOWN_FILE` 可覆盖。
 // `MARVIS_COOLDOWN_DISABLE=1` 时全部判定放行且不写状态（**仅测试用**）。
@@ -28,6 +28,20 @@ import { dirname, join } from "node:path"
 export const DEFAULT_RISK_COOLDOWN_MS = 10 * 60_000
 /** 退避封顶：2 小时 */
 export const MAX_RISK_COOLDOWN_MS = 2 * 60 * 60_000
+
+/** 自动重新申请凭证：窗口时长与窗口内最多生成次数（用尽即视为真正冷却） */
+export const REGEN_WINDOW_MS = 10 * 60_000
+export const REGEN_MAX = 3
+
+/** 测试用：环境变量可覆盖窗口/上限 */
+function regenWindowMs() {
+  const v = Number(process.env.MARVIS_REGEN_WINDOW_MS)
+  return Number.isFinite(v) && v > 0 ? v : REGEN_WINDOW_MS
+}
+export function regenMax() {
+  const v = Number(process.env.MARVIS_REGEN_MAX)
+  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : REGEN_MAX
+}
 
 /** 退避轮次上限：10 / 20 / 40 / 80 / 120 分钟，之后保持 120 分钟 */
 const MAX_ROUNDS = 5
@@ -49,7 +63,7 @@ function nowOf(now) {
 }
 
 function emptyState() {
-  return { version: STATE_VERSION, devices: {} }
+  return { version: STATE_VERSION, devices: {}, regen: {} }
 }
 
 /**
@@ -97,7 +111,19 @@ function readState() {
         until: Math.floor(until),
       }
     }
-    return { version: STATE_VERSION, devices: clean }
+    const regen = {}
+    if (parsed.regen && typeof parsed.regen === "object" && !Array.isArray(parsed.regen)) {
+      for (const [key, value] of Object.entries(parsed.regen)) {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") continue
+        if (!value || typeof value !== "object") continue
+        const windowStart = Number(value.windowStart)
+        const count = Number(value.count)
+        if (!Number.isFinite(windowStart) || windowStart <= 0) continue
+        if (!Number.isFinite(count) || count < 1) continue
+        regen[key] = { windowStart: Math.floor(windowStart), count: Math.floor(count) }
+      }
+    }
+    return { version: STATE_VERSION, devices: clean, regen }
   } catch {
     return emptyState()
   }
@@ -205,17 +231,19 @@ export function recordRiskBlock(guid, qimei36, now = Date.now()) {
 }
 
 /**
- * 上游成功（2xx）后调用：删除该设备冷却记录并归零退避轮次。
+ * 上游成功（2xx）后仅清理发起请求时已过期的记录。
  * 没有该键时不写文件。
  *
  * @param {string} [guid]
  * @param {string} [qimei36]
+ * @param {number} [startedAt] 请求开始时间，省略时显式重置记录。
  */
-export function clearRiskCooldown(guid, qimei36) {
+export function clearRiskCooldown(guid, qimei36, startedAt = Infinity) {
   if (cooldownDisabled()) return
   const key = deviceCooldownKey(guid, qimei36)
   const state = readState()
-  if (!Object.prototype.hasOwnProperty.call(state.devices, key)) return
+  const entry = state.devices[key]
+  if (!entry || entry.until > startedAt) return
   delete state.devices[key]
   writeState(state)
 }
@@ -227,4 +255,45 @@ export function resetCooldownState() {
   } catch {
     /* 文件不存在 / 无权限都忽略 */
   }
+}
+
+/** 窗口内已自动申请新凭证的次数（窗口过期按 0 算） */
+export function regenCount(guid, qimei36, now = Date.now()) {
+  if (cooldownDisabled()) return 0
+  const key = deviceCooldownKey(guid, qimei36)
+  const state = readState()
+  const e = state.regen?.[key]
+  if (!e) return 0
+  const t = nowOf(now)
+  if (t - e.windowStart >= regenWindowMs()) return 0
+  return e.count
+}
+
+/**
+ * 记一次「4100404 后自动申请新凭证」。窗口过期则重新开窗。
+ * @returns {{ count: number, max: number, disabled: boolean, persisted: boolean }}
+ */
+export function recordRegen(guid, qimei36, now = Date.now()) {
+  const max = regenMax()
+  if (cooldownDisabled()) return { count: 1, max, disabled: true, persisted: false }
+  const key = deviceCooldownKey(guid, qimei36)
+  const t = nowOf(now)
+  const state = readState()
+  if (!state.regen) state.regen = {}
+  let e = state.regen[key]
+  if (!e || t - e.windowStart >= regenWindowMs()) e = { windowStart: t, count: 0 }
+  e.count += 1
+  state.regen[key] = e
+  const persisted = writeState(state)
+  return { count: e.count, max, disabled: false, persisted }
+}
+
+/** 上游成功（2xx）后调用：清掉该设备的自动申请计数 */
+export function clearRegen(guid, qimei36) {
+  if (cooldownDisabled()) return
+  const key = deviceCooldownKey(guid, qimei36)
+  const state = readState()
+  if (!state.regen || !Object.prototype.hasOwnProperty.call(state.regen, key)) return
+  delete state.regen[key]
+  writeState(state)
 }

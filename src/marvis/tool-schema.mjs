@@ -3,8 +3,8 @@
 // 实测（DSH 真实请求，57 个工具）：只要有一个 `function.parameters` 缺少顶层
 // `type: "object"`，`/v1/chat/completions` 就返回
 //   `{"code":3000101,"msg":"invalid parameter"}`
-// 而 OpenAI 兼容端通常容忍省略 type。补上 type 后，`additionalProperties:false`、
-// 57 个工具、reasoning_effort、流式全部通过（实测 200）。
+// 而 OpenAI 兼容端通常容忍省略 type。先补齐 schema，再由 tool-dispatch.mjs
+// 按 Chat 接口的工具数量限制处理分发。
 //
 // 只补缺失的 `type`，不动 `properties` / `required` / `additionalProperties`。
 
@@ -86,12 +86,31 @@ export function normalizeTools(tools) {
   let changed = false
   const out = tools.map((tool) => {
     if (!tool || typeof tool !== "object") return tool
-    const fn = tool.function
-    if (!fn || typeof fn !== "object" || !fn.parameters) return tool
-    const params = withObjectType(fn.parameters)
-    if (params === fn.parameters) return tool
+    const nested = tool.function && typeof tool.function === "object"
+    const flat = tool.type === "function" && typeof tool.name === "string"
+    if (!nested && !flat) return tool
+    const fn = nested ? tool.function : tool
+    const hadParameters = Object.prototype.hasOwnProperty.call(fn, "parameters")
+    const input = fn.parameters
+    const empty =
+      input === null ||
+      input === undefined ||
+      (typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0)
+    let params
+    if (empty) {
+      params = { type: "object", properties: {} }
+    } else if (typeof input === "object" && !Array.isArray(input)) {
+      params = withObjectType(input)
+      if (!params.type) params = { ...params, type: "object" }
+    } else {
+      return tool
+    }
+    const descriptionChanged = fn.description === null
+    if (params === input && !descriptionChanged && hadParameters) return tool
     changed = true
-    return { ...tool, function: { ...fn, parameters: params } }
+    const nextFn = { ...fn, parameters: params }
+    if (descriptionChanged) delete nextFn.description
+    return nested ? { ...tool, function: nextFn } : nextFn
   })
   return changed ? out : tools
 }

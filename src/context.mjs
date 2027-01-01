@@ -5,7 +5,7 @@
 //   推理   /v1/chat/completions   （OpenAI 兼容，不需要 UAL 签名）
 //   业务   /v3/*                  （钱包、用户信息；需要 md5 签名）
 //
-// ⚠ 0.4.0 模型表对应 Marvis 1.60.3800.x 客户端的公共槽位（8 条）。
+// ⚠ 模型表对应 Marvis 1.60.3800.x 客户端公共槽位 + 已实测可请求槽位（15 条：14 个对话槽位 + 1 个文生图模型 marvis-image）。
 //   `model` 字段填的是**槽位名**，服务端再路由到真实模型
 //   （例：`main-auto` 按难度动态路由到 `deepseek-v4.1-flash-external` 或 `server:290773`）。
 //   响应头 `Marvis-Actual-Model` / `Marvis-Routed-Model` 与响应体 `model` 才是实际模型。
@@ -87,19 +87,43 @@ const DEFAULT_OUTPUT = 32_000
  *   · 其余是显式槽位，槽位名即上游模型名
  *
  * 0.4.0 不再保留旧 18 槽位表、旧数字下标别名、旧显示名别名：这些属于旧 single 协议，
- * 与新客户端 1.60.3800.x 的模型表不一致。
+ * 与新客户端 1.60.3800.x 的模型表不一致。0.4.9 起补回 `deepseek-v4.1-flash-router`
+ * 与 `deepseek-v4-pro-external` 两个实测槽位（不含 h20）。
+ * 0.5.6 回到 0.5.3 的 11 条并补 3 条（`deepseek-v3.2`、`deepseek-v4-pro-official`、
+ * `deepseek-v4-pro-external`），共 14 条（13 对话 + marvis-image）。
+ * 0.5.7 纳入 `grounder-model`（指纹 47/58/60/57 · +9，实际 served=server:275432；能力未实测，
+ * 保守只声明纯文本），共 15 条（14 对话 + marvis-image）。
+ * 0.5.9 撤销 0.5.8 对 `hunyuan-2.0-instruct-20251111` 的纳入（不作为对外模型槽位），
+ * 模型表回到 15 条（14 对话 + marvis-image）。
  */
 const TABLE = [
   // 优先派遣：deepseek-v4.1-flash-official（同时是 DEFAULT_MODEL）；其余按稳定顺序排列
   ["deepseek-v4.1-flash-official", "deepseek-v4.1-flash-official", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
   ["deepseek-v4.1-flash-external", "deepseek-v4.1-flash-external", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  // 2026-12-27 抓包：官方主对话 main-auto 的响应头实际为 deepseek-v4.1-flash-router，
+  // SSE body model 为 deepseek-v4.1-flash-external。router 是路由标签；能力按 V4.1 Flash 家族声明。
+  ["deepseek-v4.1-flash-router", "deepseek-v4.1-flash-router", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  // 0.5.0 新增：移植自 zhuweiyou/magpie-marvis 的模型表（该模型思考量较大，首字可能很慢）。
+  ["deepseek-v4-flash-official", "deepseek-v4-flash-official", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
   ["main-auto", "auto", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
   ["deepseek-v4-flash-volcengine", "deepseek-v4-flash-volcengine", 1_000_000, { reasoning: true, tools: true, efforts: ["low", "high", "max"] }],
   ["hy4", "hy4", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
   ["hy4-flash", "hy4-flash", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  // 0.5.6 补入：deepseek-v3.2 能力未实测，保守只声明纯文本；
+  // deepseek-v4-pro-official / deepseek-v4-pro-external 能力沿用 0.5.0 表；其余 0.5.3 条目保持不变。
+  ["deepseek-v3.2", "deepseek-v3.2", 200_000, {}],
+  ["deepseek-v4-pro-official", "deepseek-v4-pro-official", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  ["deepseek-v4-pro-external", "deepseek-v4-pro-external", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  // 0.5.7 纳入：指纹 47/58/60/57 · +9，实际 served=server:275432；能力未实测，保守只声明纯文本
+  ["grounder-model", "grounder-model", 32_000, {}],
   ["hunyuan-turbos-vision", "HY-Vision-2.0-instruct", 32_000, { vision: true }],
   ["venus-vision-llm", "qwen3-vision", 32_000, { vision: true, tools: true }],
+  // 文生图（/v1/images/generations → A2A vedas.image）；不能当对话模型用（loader 会本地 404）
+  ["marvis-image", "marvis-image", 8192, { imageOutput: true }],
 ]
+
+/** 图像生成模型的槽位名（走 /v1/images/generations，不走对话接口） */
+export const IMAGE_SLOT = "marvis-image"
 
 /**
  * provider 卡片里的开关（magpie 的 `auth.options`，#2038）。
@@ -121,36 +145,16 @@ const TABLE = [
  * （模型列表）上**（0.2.47 / 0.2.48 实测，两张截图）。插件的渲染自己改不了，能改的只有
  * 「让每条只占一行」—— 所以说明写进 `label`（≤60 字符），`description` 一律留空。
  */
-/**
- * 插件选项里的那个键：**就是给用户看的字段名**，所以用中文。
- *
- * 设置 → 插件 → 本插件那一行的「选项」框里，用户看到的就是
- * `{ "提示词首行替换": "You are a helpful assistant." }`。
- * 键名是我们自己定的（magpie 只要求值是一个对象），随时能改；改成中文以后
- * 不用猜 `text` 是什么意思。老版本存过的 `text` / `firstLine.text` 仍然读。
- */
-export const FIRST_LINE_OPTION_KEY = "提示词首行替换"
-
 export const PLUGIN_OPTIONS = Object.freeze([
   Object.freeze({
-    key: "first_line_fallback",
-    label: "Rewrite the first line when the upstream refuses it (403)",
-    labels: {
-      zh: "被上游拒绝时改写首行（403 时兜底重发）",
-      "zh-TW": "被上游拒絕時改寫首行（403 時兜底重發）",
-    },
-    default: true,
-    placement: "top",
-  }),
-  Object.freeze({
-    key: "first_line_always",
-    label: "Rewrite the first line of every request",
-    labels: { zh: "每个请求都改写首行（文本在「选项」里）" },
+    key: "official_system_always",
+    label: "Prepend official Marvis instructions when opted in",
+    labels: { zh: "主动前置官方 system 模板" },
     default: false,
     placement: "top",
-    confirm: "Every request will have its system prompt's first line replaced, including the ones that would work as they are.",
+    confirm: "Every request with instructions will include the official Marvis template. Original instructions remain after it.",
     confirms: {
-      zh: "之后每个请求的 system 首行都会被换掉，包括本来能正常通过的那些。",
+      zh: "之后每个带指令的请求都会先加入官方模板，原指令保留在后面；遇到 403 不会再自动改写。",
     },
   }),
 ])
@@ -165,8 +169,9 @@ export const SLOT_BY_DISPLAY = Object.freeze(
   Object.fromEntries(TABLE.map(([slot, name]) => [name, slot])),
 )
 
-/** `main-auto` 动态路由的已知落点（仅文档/诊断参考，不代表只有这两个） */
+/** `main-auto` 动态路由的已知落点（仅文档/诊断参考，不代表只有这些） */
 export const MAIN_AUTO_ROUTES = Object.freeze([
+  "deepseek-v4.1-flash-router",
   "deepseek-v4.1-flash-external",
   "server:290773",
 ])
@@ -202,16 +207,20 @@ export function canonicalModelId(model) {
   return SLOT_BY_DISPLAY[id] ?? id
 }
 
-/** 已确认会持续失败、必须在本地拦截的模型 ID；其他旧槽位仍由上游判定。 */
-export const UNAVAILABLE_MODEL_IDS = Object.freeze(["kimi-k2.5"].map((id) => id.trim().toLowerCase()))
+/**
+ * 已确认会持续失败、必须在本地拦截的模型 ID；其他旧槽位仍由上游判定。
+ * 当前名单为空（0.5.6 移除了 kimi-k2.5）：kimi-k2.5 历史上因 5104002 RPC 500 被本地拦截，
+ * 放开后实测上游仍返回 500 / 5104002 —— 不再由插件本地拦截，交给上游响应。
+ */
+export const UNAVAILABLE_MODEL_IDS = Object.freeze([])
 
 /**
  * 模型是否属于明确的不可用名单。
  * 不能用 TABLE allowlist 代替：TABLE 是对外展示目录，旧版真实槽位可能仍可用。
  *
  * ⚠ 比对前先 **trim + 转小写**：手工配置 / 旧路由里会写成 `"kimi-k2.5 "`、
- *   `"Kimi-K2.5"` 这类形态，不归一就会绕过 denylist，把已确认持续失败的模型
- *   重新发到上游（config 合并和 loader 本地拦截都读这个函数）。
+ *   `"Kimi-K2.5"` 这类形态，不归一就会绕过 denylist（名单当前为空；config 合并和
+ *   loader 本地拦截都读这个函数）。
  * @param {unknown} model
  * @returns {boolean}
  */
@@ -262,7 +271,7 @@ export function staticModels() {
       attachment: Boolean(cap.vision),
       modalities: {
         input: cap.vision ? ["text", "image"] : ["text"],
-        output: ["text"],
+        output: cap.imageOutput ? ["image"] : ["text"],
       },
       tool_call: Boolean(cap.tools),
       reasoning: Boolean(cap.reasoning),
@@ -306,7 +315,7 @@ export function providerModels() {
           video: false,
           pdf: false,
         },
-        output: { text: true },
+        output: cap.imageOutput ? { text: false, image: true } : { text: true },
       },
       ...(cap.reasoning && cap.efforts ? { variants: variantsOf(cap.efforts) } : {}),
       limit: { context, output: DEFAULT_OUTPUT },

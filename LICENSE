@@ -4,6 +4,8 @@ Copyright (c) 2026 magpie-marvis contributors
 Based on MYCF711/magpie-marvis (upstream, unmaintained).
 4100404 fix based on zuanyhuan-sudo/magpie-marvis-fix (0.2.58).
 Single-account request identity / fingerprint logic ported from pigman18/magpie-marvis-single.
+Runtime core synced from pigman18/magpie-marvis v0.5.9 (MIT).
+Request compatibility and throttling design informed by zhuweiyou/magpie-marvis v0.17.0 (MIT).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
