@@ -2,20 +2,25 @@
 
 把腾讯 Marvis 的模型接进 [magpie](https://usemagpie.ai) 的供应商插件。不用粘贴 API key，用 QQ / 微信登录即可使用。
 
-非官方插件，与腾讯公司无关。
+> **本仓库目前以个人自用为主，更新不一定及时。**
 
-> **不再需要安装本地 Marvis 客户端。** 0.5.2 起由插件自己生成并维护 `qimei36`（机器凭证），请求使用纯 JS 524 uskey；只有「从本机 Marvis 导入」这类可选登录方式才需要客户端。
+非官方插件，与腾讯公司无关。使用 QQ 或微信登录时无需安装本地 Marvis 客户端。
 
-## 在 magpie 里安装
+## 在 Magpie 里安装
 
-本仓库是 `xiaobaozheng/magpie-marvis-fix`，以 pigman18/magpie-marvis 0.5.9 运行核心为基础，吸收 zhuweiyou/magpie-marvis 的请求兼容和限流设计，并保留 Windows 原生组件修复工具。当前尚未发布 npm 包，不提供来自其他仓库的安装按钮。
+如果已安装其他来源的 Marvis 插件，请先在 **设置 → 插件** 中停用它，避免两个插件同时提供 `marvis`。
 
-1. 打开 Magpie 的 **设置 → 插件 → 添加插件**。
-2. 测试 0.6.0 时选择含有 `package.json` 和 `index.mjs` 的本地目录。使用压缩包时先解压，选择解压出的 `package` 目录。也可在该目录中用 PowerShell 执行 `magpie plugin add (Get-Location).Path`。
-3. 到 **设置 → 供应商** 启用 **腾讯 Marvis**，添加账号并完成 QQ / 微信登录。
-4. 在模型列表选择一个 `marvis/...` 模型。
+在 **设置 → 插件 → 添加插件** 中输入 `github:xiaobaozheng/magpie-marvis-fix`，或在终端执行以下命令。
 
-这个仓库和两个上游都注册同一个 `marvis` provider。若已有其他版本，请在插件设置中确认由哪个插件提供 `marvis`。GitHub 来源 `https://github.com/xiaobaozheng/magpie-marvis-fix` 默认跟随远端主分支。
+```powershell
+magpie plugin add github:xiaobaozheng/magpie-marvis-fix
+```
+
+运行 `magpie plugin list`，确认 `github:xiaobaozheng/magpie-marvis-fix` 显示为 `on`，包名为 `@xiaobaozheng/magpie-marvis-fix`。这个来源跟随本仓库的 `main` 分支更新。
+
+如需本地安装，请从 [GitHub Releases](https://github.com/xiaobaozheng/magpie-marvis-fix/releases) 下载 `.tgz` 附件，解压后添加含有 `package.json` 和 `index.mjs` 的 `package` 目录。也可在该目录中用 PowerShell 执行 `magpie plugin add (Get-Location).Path`。
+
+到 **设置 → 供应商** 启用 **腾讯 Marvis**，添加账号并完成 QQ 或微信登录，再选择 `marvis/...` 模型。
 
 从旧版升级时，8、11 和 17 项无 ID 模型数组按各版本原有顺序迁移。遇到 `[marvis-config]` 警告时，请重新选择缺少名称和 ID 的条目。原首行替换面板及自动更换设备凭证选项已移除。
 
